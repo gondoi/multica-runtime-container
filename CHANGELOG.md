@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.2](https://github.com/gondoi/multica-runtime-container/compare/v0.6.1...v0.6.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **deps:** update debian:bookworm-slim docker digest to e67eeea ([d9cc76f](https://github.com/gondoi/multica-runtime-container/commit/d9cc76f860b4566674b09e741153df9090b19d06))
+* **deps:** update debian:bookworm-slim docker digest to e67eeea ([65ca5b7](https://github.com/gondoi/multica-runtime-container/commit/65ca5b70deeec54efe88bc9a35ff333f8ce3c837))
+* **deps:** update dependency aws-cli-v2 to v2.42.5 ([85716e6](https://github.com/gondoi/multica-runtime-container/commit/85716e6c144366f34f4883e2cff5efe309952905))
+* **deps:** update dependency aws-cli-v2 to v2.42.5 ([9c9df0d](https://github.com/gondoi/multica-runtime-container/commit/9c9df0d76804ee609b3ba57a70fbbe70375998ba))
+* **deps:** update dependency claude-code-cli to v2.1.332 ([9aff7bb](https://github.com/gondoi/multica-runtime-container/commit/9aff7bb69f1900d3f6f00e112f2ebc579e5ac9c8))
+* **deps:** update dependency claude-code-cli to v2.1.332 ([db5ca93](https://github.com/gondoi/multica-runtime-container/commit/db5ca93a8fe08ad767729ed653bfd3fccae70796))
+* **deps:** update dependency multica-ai/multica to v0.13.0 ([664d635](https://github.com/gondoi/multica-runtime-container/commit/664d6355e008843284a11112c81f7cfa5f354ad8))
+* **deps:** update dependency multica-ai/multica to v0.13.0 ([06418fe](https://github.com/gondoi/multica-runtime-container/commit/06418fec917c1ce5a4f096215ca3a4a28ca42f19))
+
 ## [0.6.1](https://github.com/gondoi/multica-runtime-container/compare/v0.6.0...v0.6.1) (2026-11-20)
 
 
