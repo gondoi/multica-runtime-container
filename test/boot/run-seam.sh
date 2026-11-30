@@ -789,7 +789,7 @@ fi
 
 # Boot must state the AuthWorkflow in effect: that is what makes "is the pin
 # live in this pod?" answerable from `kubectl logs` alone, without exec.
-if docker logs "$cname_aws" 2>&1 | grep -q 'aws-sso config: AuthWorkflow=device_code'; then
+if wait_log "$cname_aws" 'aws-sso config: AuthWorkflow=device_code'; then
   ok "boot reports the effective aws-sso AuthWorkflow (device_code)"
 else
   bad "boot did not report the effective aws-sso AuthWorkflow"
@@ -837,7 +837,7 @@ else
   bad "AWS_SSO_FILE_PASSWORD not in the daemon env from /run/secrets/aws-sso"
 fi
 
-if docker logs "$cname_aws" 2>&1 | grep -q 'boot-seam-fake-passphrase'; then
+if log_has "$cname_aws" 'boot-seam-fake-passphrase'; then
   bad "boot log leaked the aws-sso passphrase"
 else
   ok "aws-sso passphrase never logged"
@@ -845,8 +845,7 @@ fi
 
 # The boot line must name the source, so "which wiring is this pod using?" has an
 # answer in the log instead of a guess.
-if docker logs "$cname_aws" 2>&1 \
-  | grep -q 'passphrase loaded from file:/run/secrets/aws-sso/AWS_SSO_FILE_PASSWORD'; then
+if wait_log "$cname_aws" 'passphrase loaded from file:/run/secrets/aws-sso/AWS_SSO_FILE_PASSWORD'; then
   ok "boot reports the passphrase source (file path)"
 else
   bad "boot did not report the file passphrase source"
@@ -893,14 +892,14 @@ else
   bad "AWS_SSO_FILE_PASSWORD not visible in an exec session with the env wiring"
 fi
 
-if docker logs "$cname_awsenv" 2>&1 | grep -q 'passphrase loaded from env'; then
+if wait_log "$cname_awsenv" 'passphrase loaded from env'; then
   ok "boot reports the passphrase source (env)"
 else
   bad "boot did not report the env passphrase source"
   docker logs "$cname_awsenv" 2>&1 | grep 'aws auth' >&2 || true
 fi
 
-if docker logs "$cname_awsenv" 2>&1 | grep -q 'boot-seam-fake-passphrase'; then
+if log_has "$cname_awsenv" 'boot-seam-fake-passphrase'; then
   bad "boot log leaked the aws-sso passphrase (env wiring)"
 else
   ok "env-wired passphrase never logged"
@@ -1044,7 +1043,7 @@ docker run -d --name "$cname_awsnopin" \
 
 assert_ready_container "$cname_awsnopin" "happy/aws-unpinned Ready"
 
-if docker logs "$cname_awsnopin" 2>&1 | grep -q "no 'AuthWorkflow: device_code'"; then
+if wait_log "$cname_awsnopin" "no 'AuthWorkflow: device_code'"; then
   ok "unpinned aws-sso ConfigMap warns (pkce default → login hangs)"
 else
   bad "unpinned aws-sso ConfigMap produced no warning"
