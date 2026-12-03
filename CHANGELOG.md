@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.6.3](https://github.com/gondoi/multica-runtime-container/compare/v0.6.2...v0.6.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** update dependency aws-cli-v2 to v2.42.6 ([cf5623a](https://github.com/gondoi/multica-runtime-container/commit/cf5623a7c0441fca700cbf448049a42ef67617cc))
+* **deps:** update dependency aws-cli-v2 to v2.42.6 ([1e0d23f](https://github.com/gondoi/multica-runtime-container/commit/1e0d23f262e24ccaa598746e9045f749f406da22))
+* **deps:** update dependency aws-cli-v2 to v2.42.7 ([ceb76c0](https://github.com/gondoi/multica-runtime-container/commit/ceb76c04cbc2ecea395e03ed7903a35f13560008))
+* **deps:** update dependency aws-cli-v2 to v2.42.7 ([6572218](https://github.com/gondoi/multica-runtime-container/commit/65722184d5f3de431b24b43f1ded038214edc02b))
+* **deps:** update dependency aws-cli-v2 to v2.43.1 ([5f5b457](https://github.com/gondoi/multica-runtime-container/commit/5f5b4574367b04200cc717bcb19345e841474b42))
+* **deps:** update dependency aws-cli-v2 to v2.43.1 ([30505af](https://github.com/gondoi/multica-runtime-container/commit/30505afd3cd738270c642ac734d402d813eb4fb0))
+* **deps:** update dependency aws-cli-v2 to v2.43.2 ([9303655](https://github.com/gondoi/multica-runtime-container/commit/9303655638544c03b08b2b1d57b9c5e38cff4e4f))
+* **deps:** update dependency aws-cli-v2 to v2.43.2 ([7dc6d3d](https://github.com/gondoi/multica-runtime-container/commit/7dc6d3df94976d08489fee7cc2b1e564d516b3d9))
+* **deps:** update dependency claude-code-cli to v2.1.334 ([6c74d11](https://github.com/gondoi/multica-runtime-container/commit/6c74d119ab273c62d8be3c7f30fd85a3357ae745))
+* **deps:** update dependency claude-code-cli to v2.1.334 ([3a213e6](https://github.com/gondoi/multica-runtime-container/commit/3a213e6ab052031a1158e367fd96156407a66332))
+* **deps:** update dependency claude-code-cli to v2.1.335 ([ee584ed](https://github.com/gondoi/multica-runtime-container/commit/ee584edf10dd02c875e1f2ec53603d14435e2a01))
+* **deps:** update dependency claude-code-cli to v2.1.335 ([0c6b1ee](https://github.com/gondoi/multica-runtime-container/commit/0c6b1ee0e1fc2e6d00d94d3ce3cfce778b9c7983))
+* **deps:** update dependency cli/cli to v2.106.0 ([db5f95e](https://github.com/gondoi/multica-runtime-container/commit/db5f95e35853db6874c33e2b7c1b7d06f7197deb))
+* **deps:** update dependency cli/cli to v2.106.0 ([8b38e09](https://github.com/gondoi/multica-runtime-container/commit/8b38e095229405e023a66525046c179ef9c4bad3))
+* **deps:** update dependency cursor-agent-cli to v2026.12.02-8b70b6c ([3c8ac0a](https://github.com/gondoi/multica-runtime-container/commit/3c8ac0a146c37eda2c3141380480e7c584b47e9f))
+* **deps:** update dependency cursor-agent-cli to v2026.12.02-8b70b6c ([951b311](https://github.com/gondoi/multica-runtime-container/commit/951b3119a57973e6bfacbf595a68195af1b2bdc1))
+* **deps:** update dependency multica-ai/multica to v0.14.0 ([274343b](https://github.com/gondoi/multica-runtime-container/commit/274343b318053a5f2e8bde8a650a832eec5860e5))
+* **deps:** update dependency multica-ai/multica to v0.14.0 ([c3d88b5](https://github.com/gondoi/multica-runtime-container/commit/c3d88b5969adcc34d55d8af089750649103f34a5))
+
 ## [0.6.2](https://github.com/gondoi/multica-runtime-container/compare/v0.6.1...v0.6.2) (2026-11-28)
 
 
