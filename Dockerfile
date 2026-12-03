@@ -25,9 +25,9 @@ ARG ASDF_VERSION=v0.20.2
 # — bump those together with CURSOR_AGENT_VERSION (see README "Checksum
 # verification and version bumps").
 ARG MULTICA_VERSION=0.14.0
-ARG CURSOR_AGENT_VERSION=2026.11.13-eacade1
-ARG CURSOR_AGENT_PACKAGE_SHA256_LINUX_X64=c02e4321f20d691ee03af94d29948dc3a81c6c34e7328da7bb1afade4c75812f
-ARG CURSOR_AGENT_PACKAGE_SHA256_LINUX_ARM64=e4ba0611045a24d1cf78f021d34c19461680fc7234c19c1f981f1cc169f70cdc
+ARG CURSOR_AGENT_VERSION=2026.12.02-8b70b6c
+ARG CURSOR_AGENT_PACKAGE_SHA256_LINUX_X64=bdc477a892e6547e905cf4b3bbaca5fcd2c5883f60bff15af97eeb7a740d3553
+ARG CURSOR_AGENT_PACKAGE_SHA256_LINUX_ARM64=716f0f243dc10201a239497494eafbefeabed5b7ec6d78e72235c2bb20a4d933
 # Claude Code CLI (native binary, no Node in the image). Pinned + checksum
 # verified against downloads.claude.ai's manifest. INSTALL_CLAUDE_CLI=false
 # produces a Cursor-only image (~330 MB smaller) for deployments that never run
