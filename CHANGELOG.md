@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.4](https://github.com/gondoi/multica-runtime-container/compare/v0.6.3...v0.6.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* **deps:** update dependency aws-cli-v2 to v2.43.3 ([871c0e2](https://github.com/gondoi/multica-runtime-container/commit/871c0e2e7d694b5a7f22f8a5a5a389ab0c94f0ac))
+* **deps:** update dependency aws-cli-v2 to v2.43.3 ([e93c414](https://github.com/gondoi/multica-runtime-container/commit/e93c4144e90b97fa02ae3281d43b47d68411e09c))
+* **deps:** update dependency claude-code-cli to v2.1.337 ([2673c3a](https://github.com/gondoi/multica-runtime-container/commit/2673c3ad009b32d5c7daaa2f48f53dbc03ce1954))
+* **deps:** update dependency claude-code-cli to v2.1.337 ([18fdc29](https://github.com/gondoi/multica-runtime-container/commit/18fdc29cce82e214f33dfadeac760b8f5acb7faf))
+* **deps:** update dependency cli/cli to v2.106.1 ([9e2a2b2](https://github.com/gondoi/multica-runtime-container/commit/9e2a2b26210e102956a245d74b795ccb91dd7d02))
+* **deps:** update dependency cli/cli to v2.106.1 ([3126f44](https://github.com/gondoi/multica-runtime-container/commit/3126f448dfd9be0c65145a5adf78150783769cfb))
+* **deps:** update dependency multica-ai/multica to v0.14.1 ([a917ea0](https://github.com/gondoi/multica-runtime-container/commit/a917ea020b6e7b83f704f4bfbe3ebf2af7720696))
+* **deps:** update dependency multica-ai/multica to v0.14.1 ([a7d8db6](https://github.com/gondoi/multica-runtime-container/commit/a7d8db6f25705e92d75bc8cc42e160e48a908027))
+
 ## [0.6.3](https://github.com/gondoi/multica-runtime-container/compare/v0.6.2...v0.6.3) (2026-12-03)
 
 
