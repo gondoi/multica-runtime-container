@@ -47,6 +47,19 @@ ARG INSTALL_CODEX_CLI=true
 # or unpinned binary.
 ARG CODEX_PACKAGE_SHA256_LINUX_X64=3bbf75e83de6b58aed28f2cf6e33ad423ec31fd4700a1457b94be557ea5a7c6e
 ARG CODEX_PACKAGE_SHA256_LINUX_ARM64=0de261ecf1e7f3028a7952f03fca2093f749277d38590b78bb32f8567756bbb7
+# Google Antigravity CLI (`agy`, native Go binary, no Node in the image).
+# Pinned to a github.com/google-antigravity/antigravity-cli release tag (bare
+# X.Y.Z, no `v` prefix). Upstream publishes NO checksums file, so the tarball is
+# pinned by per-target SHA-256 — bump those together with ANTIGRAVITY_VERSION
+# (see docs/dependency-updates.md). INSTALL_ANTIGRAVITY_CLI=false produces an
+# image without it (~320 MB smaller on disk; the binary itself is ~304 MB, the
+# download ~110 MB); the boot gate then rejects
+# MULTICA_AGENT_CLI=antigravity with an actionable message.
+ARG ANTIGRAVITY_VERSION=1.5.25
+ARG INSTALL_ANTIGRAVITY_CLI=true
+# SHA-256 of agy_cli_linux_{x64,arm64}.tar.gz for tag ${ANTIGRAVITY_VERSION}.
+ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_X64=1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210
+ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_ARM64=b0b2245872d8d1663d62567ecb8c58138c92597aca8ebaabcdfa30b03bfb9115
 # GitHub CLI (pinned). Installed as gh-real; /usr/local/bin/gh is bin/gh-wrapper.sh.
 ARG GH_VERSION=2.106.1
 # AWS CLI v2 (pinned). No baked-in credentials — see README AWS auth tiers.
@@ -224,6 +237,41 @@ RUN set -eux; \
     mkdir -p /home/agent/.codex; \
     chown agent:agent /home/agent/.codex; \
     codex --version
+
+# ── Google Antigravity CLI (`agy`; pinned tarball; no baked credentials) ──
+# Downloaded from the google-antigravity/antigravity-cli GitHub release for the
+# pinned tag. Upstream publishes no checksums file, so the hash of each
+# per-target tarball is pinned above and enforced with verify-sha256.sh BEFORE
+# extraction — a version bump that forgets its paired hash fails the build.
+# The tarball contains ONE file: `antigravity` (the `agy` executable; ~304 MB
+# uncompressed, so INSTALL_ANTIGRAVITY_CLI=false saves ~320 MB of image size).
+# Auth is provisioned at runtime on the Gemini API-key tier: GEMINI_API_KEY (env
+# or Secret file) plus `"modelProvider": "gemini"` in
+# ~/.gemini/antigravity-cli/settings.json, which bin/agent-harness.sh writes at
+# boot when the key is present — see README "Agent CLI harnesses".
+RUN set -eux; \
+    if [ "${INSTALL_ANTIGRAVITY_CLI}" != "true" ]; then \
+      echo "agy CLI: skipped (INSTALL_ANTIGRAVITY_CLI=${INSTALL_ANTIGRAVITY_CLI})"; \
+      exit 0; \
+    fi; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      amd64) a_arch=x64; a_sha="${ANTIGRAVITY_PACKAGE_SHA256_LINUX_X64}" ;; \
+      arm64) a_arch=arm64; a_sha="${ANTIGRAVITY_PACKAGE_SHA256_LINUX_ARM64}" ;; \
+      *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
+    esac; \
+    mkdir -p /tmp/antigravity /usr/local/lib/antigravity; \
+    curl -fsSL "https://github.com/google-antigravity/antigravity-cli/releases/download/${ANTIGRAVITY_VERSION}/agy_cli_linux_${a_arch}.tar.gz" \
+      -o /tmp/antigravity/agy_cli_linux.tar.gz; \
+    /usr/local/bin/verify-sha256.sh /tmp/antigravity/agy_cli_linux.tar.gz "$a_sha" \
+      "agy ${ANTIGRAVITY_VERSION} (linux-${a_arch})"; \
+    tar -xzf /tmp/antigravity/agy_cli_linux.tar.gz -C /usr/local/lib/antigravity antigravity; \
+    rm -rf /tmp/antigravity; \
+    chmod 0755 /usr/local/lib/antigravity/antigravity; \
+    ln -sf /usr/local/lib/antigravity/antigravity /usr/local/bin/agy; \
+    mkdir -p /home/agent/.gemini/antigravity-cli; \
+    chown -R agent:agent /home/agent/.gemini; \
+    agy --version
 
 # ── GitHub CLI (pinned release tarball; wrapper installed below) ─────────
 RUN arch="$(dpkg --print-architecture)" && \

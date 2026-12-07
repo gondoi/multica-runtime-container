@@ -2,9 +2,10 @@
 
 Thin container image for a **[Multica](https://multica.ai) agent runtime home-base**.
 
-It boots a Multica daemon with three agent CLI harnesses available — **Cursor**
-(`cursor-agent`, the original v1 CLI), **Claude Code** (`claude`) and **OpenAI
-Codex** (`codex`) — persists workspaces on a volume, and relies on Multica
+It boots a Multica daemon with four agent CLI harnesses available — **Cursor**
+(`cursor-agent`, the original v1 CLI), **Claude Code** (`claude`), **OpenAI
+Codex** (`codex`) and **Google Antigravity** (`agy`) — persists workspaces on a
+volume, and relies on Multica
 **lazy** `repo checkout` for source — no consumer monorepos are baked into the
 image, and there is **no** boot-time inventory clone-all.
 
@@ -70,6 +71,7 @@ Deployments (Compose, Kubernetes) should pin a release tag such as `v0.1.0`.
 | `cursor-agent` | Agent CLI harness `cursor` (Cursor) |
 | `claude` | Agent CLI harness `claude` (Claude Code; pinned native binary, no Node) |
 | `codex` | Agent CLI harness `codex` (OpenAI Codex; pinned native Rust binary, no Node) |
+| `agy` | Agent CLI harness `antigravity` (Google Antigravity; pinned native Go binary, no Node) |
 | `asdf` | Versioned tool plugins (languages / CLIs) on the workspaces volume |
 | `git`, `openssh-client`, `jq`, `curl`, `procps` | Checkout, scripting, readiness probes |
 | `gh` (GitHub CLI) | Agent tooling (`gh pr create`, `gh api`, `gh run`); authenticates from the resolved tier — App tier re-mints per invocation |
@@ -80,7 +82,7 @@ Deployments (Compose, Kubernetes) should pin a release tag such as `v0.1.0`.
 | `/usr/local/bin/ready.sh` | Shallow Ready probe (daemon up — not full inventory) |
 | `/usr/local/bin/egress-proxy.sh` | Optional MITM-CA trust + fail-closed boot when `MULTICA_EGRESS_PROXY=iron-proxy` (off by default) |
 
-**Not** in the image: language toolchains (install via asdf at runtime), AWS credentials of any kind, agent CLIs beyond Cursor + Claude Code + OpenAI Codex (Copilot, Kimi, …), or any private consumer AWS allowlist / inventory.
+**Not** in the image: language toolchains (install via asdf at runtime), AWS credentials of any kind, agent CLIs beyond Cursor + Claude Code + OpenAI Codex + Google Antigravity (Copilot, Kimi, …), or any private consumer AWS allowlist / inventory.
 
 ## Boot contract
 
@@ -88,10 +90,10 @@ Order:
 
 1. Source config (`.env` / Secret env-file mounts)
 1b. Resolve machine name (`MULTICA_MACHINE_NAME` → daemon `--device-name`, the runtime-list display name)
-2. Materialize Secret-projected Multica home (`config.json` + `daemon.id`) into ephemeral `~/.multica`; load Cursor/git token (and optional GitHub App) files
+2. Materialize Secret-projected Multica home (`config.json` + `daemon.id`) into ephemeral `~/.multica`; load Cursor/git token (and optional GitHub App) files, plus the Claude Code / Codex / Antigravity harness credentials
 3. Wire optional AWS ConfigMaps into PVC-backed `~/.aws` + `~/.config/aws-sso` (SSO cache on workspaces volume)
 3b. Optional egress control (`MULTICA_EGRESS_PROXY=iron-proxy`): validate the proxy's MITM CA, build one trust bundle (system CAs + proxy CA) and export it through the per-toolchain CA env vars — **fails closed** when the CA is missing/unusable. Default off. See [Egress control](#egress-control-optional)
-4. Hard gates — required binaries (`multica`, `gh`, `git`, `jq`, `curl`, `asdf`, `aws`, `aws-sso`), Multica auth, forge token **or** GitHub App / GHES credentials, and every harness named by `MULTICA_AGENT_CLI` (`cursor` → `cursor-agent` + `CURSOR_API_KEY`; `claude` → `claude` + an Anthropic credential; `codex` → `codex` + `OPENAI_API_KEY` or a pre-provisioned `$CODEX_HOME/auth.json`). Codex's key is projected into `~/.codex/auth.json` here. Harnesses it did **not** name are then masked out of the daemon/task `PATH`
+4. Hard gates — required binaries (`multica`, `gh`, `git`, `jq`, `curl`, `asdf`, `aws`, `aws-sso`), Multica auth, forge token **or** GitHub App / GHES credentials, and every harness named by `MULTICA_AGENT_CLI` (`cursor` → `cursor-agent` + `CURSOR_API_KEY`; `claude` → `claude` + an Anthropic credential; `codex` → `codex` + `OPENAI_API_KEY` or a pre-provisioned `$CODEX_HOME/auth.json`; `antigravity` → `agy` + `GEMINI_API_KEY`). Codex's key is projected into `~/.codex/auth.json` and Antigravity's `modelProvider` into `~/.gemini/antigravity-cli/settings.json` here. Harnesses it did **not** name are then masked out of the daemon/task `PATH`
 5. Configure git HTTPS credential helper; validate `MULTICA_LOG_LEVEL`; report AWS credential source
 6. `multica login` (token refresh) → **re-pin workspace** → daemon start --foreground
 
@@ -113,6 +115,7 @@ Multica home is **Secret-projected** — there is **no** Multica-home PVC. Only 
 | `CURSOR_API_KEY` | `/run/secrets/cursor/CURSOR_API_KEY` | Cursor harness (`cursor`) |
 | `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_AUTH_TOKEN` | `/run/secrets/claude/` | Claude Code harness (`claude`) — one of the three |
 | `OPENAI_API_KEY` **or** `auth.json` | `/run/secrets/codex/` | OpenAI Codex harness (`codex`) — the key is projected into `~/.codex/auth.json` at boot; a mounted `auth.json` (`codex login`) is used as-is |
+| `GEMINI_API_KEY` | `/run/secrets/antigravity/GEMINI_API_KEY` | Google Antigravity harness (`antigravity`) — Gemini API-key tier; the boot adds `modelProvider: gemini` to `~/.gemini/antigravity-cli/settings.json` |
 | `GITHUB_TOKEN` (etc.) | `/run/secrets/git/GITHUB_TOKEN` | git HTTPS via static PAT (personal / orgs that allow PATs) |
 | `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` | `/run/secrets/git/` | git HTTPS via short-lived App installation tokens (org-safe; preferred when PATs are banned) |
 | `GITHUB_USER`, `GITHUB_PASSWORD` | `/run/secrets/git/` | git HTTPS via username + password — **GitHub Enterprise Server only**, lowest priority |
@@ -142,19 +145,21 @@ harnesses this container provisions and **hard-gates**:
 | `cursor` (default) | `cursor-agent` | `CURSOR_API_KEY` |
 | `claude` | `claude` | `ANTHROPIC_API_KEY` **or** `CLAUDE_CODE_OAUTH_TOKEN` **or** `ANTHROPIC_AUTH_TOKEN` |
 | `codex` | `codex` | `OPENAI_API_KEY` **or** a pre-provisioned `$CODEX_HOME/auth.json` |
-| `cursor,claude,codex` | all | all (each harness needs its own) |
+| `antigravity` | `agy` | `GEMINI_API_KEY` |
+| `cursor,claude,codex,antigravity` | all | all (each harness needs its own) |
 
 - A selected harness with a missing binary or credential is a **hard boot
   failure** (CrashLoop with an actionable message), never a silent fallback.
 - Harnesses **not** selected are ignored — a Claude-only deployment does not
   need `CURSOR_API_KEY`, and vice versa.
 - Their **binaries are masked** from the PATH the daemon — and therefore every
-  task it spawns — inherits. All three CLIs ship in the image, so without this a
-  Cursor-only deployment still has `claude` and `codex` on `PATH` and reports
-  harnesses it never configured. Masking is a boot-time `PATH` rewrite, not an
-  uninstall: the binary stays in the image, nothing is deleted, and changing
-  `MULTICA_AGENT_CLI` needs only a restart. It can never hide a *selected*
-  harness (the hard gate above still runs first and still decides Crashing).
+  task it spawns — inherits. All four CLIs ship in the image, so without this a
+  Cursor-only deployment still has `claude`, `codex` and `agy` on `PATH` and
+  reports harnesses it never configured. Masking is a boot-time `PATH` rewrite,
+  not an uninstall: the binary stays in the image, nothing is deleted, and
+  changing `MULTICA_AGENT_CLI` needs only a restart. It can never hide a
+  *selected* harness (the hard gate above still runs first and still decides
+  Crashing).
 - `docker exec` / `kubectl exec` shells start from the **image** environment,
   not the boot environment, so they still see the unmasked `PATH`. The mask
   applies to the daemon and its tasks — check it there:
@@ -167,7 +172,8 @@ harnesses this container provisions and **hard-gates**:
 - The harness used for a particular run is chosen on the **Multica agent
   definition** (server side); `MULTICA_AGENT_CLI` is this container's
   provision/gate selector, not a per-run switch.
-- `MULTICA_CLAUDE_PATH` / `MULTICA_CURSOR_PATH` / `MULTICA_CODEX_PATH` are
+- `MULTICA_CLAUDE_PATH` / `MULTICA_CURSOR_PATH` / `MULTICA_CODEX_PATH` /
+  `MULTICA_ANTIGRAVITY_PATH` are
   honoured as binary overrides (the daemon reads the same variables); when
   unset, the entrypoint pins them to the resolved absolute path of the binary
   it gated.
@@ -219,6 +225,23 @@ Docker default seccomp/AppArmor profiles block that on Ubuntu hosts, and a codex
 Verify in any runtime: `codex sandbox -- /bin/echo ok` (needs no credential).
 Both knobs weaken isolation for every harness in the container, which is why
 they are opt-in rather than image defaults.
+
+### Google Antigravity credential tiers
+
+| Tier | Credential | Status | Notes |
+| --- | --- | --- | --- |
+| 1 · Gemini API key | `GEMINI_API_KEY` (env or `/run/secrets/antigravity/GEMINI_API_KEY`) | **Supported** | Needs `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json` too — neither alone works. Billed per token by the Gemini API; **not** a Gemini/Google AI subscription. |
+| 2 · Account sign-in (subscription) | OAuth token file from an interactive `agy` sign-in | **Not shipped yet** (separate ticket) | The tier that uses a Gemini subscription. Upstream `agy` token storage in a keyring-less Linux container is fragile: [issue #479](https://github.com/google-antigravity/antigravity-cli/issues/479) (a fresh process rejects a token a previous process wrote) and [#2098](https://github.com/google-antigravity/antigravity-cli/issues/2098) (a concurrent refresh overwrites the file with `{"token":null}`). |
+| 3 · ADC | `AGY_ADC_AUTH=true` + Google Cloud Application Default Credentials | Documented only | Gemini Enterprise / pay-as-you-go; not wired in this image. |
+
+The API-key tier is what this image provisions and gates today. `GEMINI_API_KEY`
+on its own has no effect on the CLI, so the boot also writes
+`"modelProvider": "gemini"` into `~/.gemini/antigravity-cli/settings.json`
+(mode 0600). It only does so when the key is present, it preserves any other
+keys already in that file, an operator-provided `modelProvider` is never
+overwritten, and it is skipped entirely when a sign-in token file is
+provisioned — so an ambient API key can never silently override a subscription
+credential once tier 2 ships.
 
 ### GitHub auth precedence (App > PAT > password)
 
@@ -352,8 +375,9 @@ already tries them in a fixed, well-documented order.
 Footprint: the official v2 installer adds ~236 MB (`/usr/local/aws-cli`) to the
 image (~1.05 GB built here without Claude Code, ~1.4 GB with it). There is no
 opt-out build arg for AWS — a slim variant would need a second Dockerfile
-stage/target rather than a flag. (Claude Code *does* have one:
-`INSTALL_CLAUDE_CLI=false`.)
+stage/target rather than a flag. (Claude Code, Codex and Antigravity *do* have
+one: `INSTALL_CLAUDE_CLI=false`, `INSTALL_CODEX_CLI=false`,
+`INSTALL_ANTIGRAVITY_CLI=false`.)
 
 Boot logs which source the chain resolves (`aws auth: …` from
 `bin/aws-credential-source.sh`) — informational only, never a gate, never a
@@ -363,20 +387,26 @@ Kubernetes/IRSA walkthrough: [`docs/kubernetes.md`](docs/kubernetes.md).
 ## Build locally
 
 ```bash
-# All harnesses (default): Cursor + Claude Code + OpenAI Codex
+# All harnesses (default): Cursor + Claude Code + OpenAI Codex + Google Antigravity
 docker build -t multica-runtime:local .
 
-# Cursor-only image (~330 MB smaller; Codex adds ~310 MB on top of that) — the
-# claude/codex gates then reject those harnesses with an actionable message:
+# Cursor-only image (~330 MB smaller; Codex adds ~310 MB and Antigravity ~320 MB
+# on disk — ~110 MB compressed — on top of that) — the claude/codex/antigravity
+# gates then reject those harnesses with an actionable message:
 docker build --build-arg INSTALL_CLAUDE_CLI=false --build-arg INSTALL_CODEX_CLI=false \
+  --build-arg INSTALL_ANTIGRAVITY_CLI=false \
   -t multica-runtime:local-cursor .
 ```
 
-Claude Code and OpenAI Codex each ship as **one pinned native binary** (Claude
-from `downloads.claude.ai` with its manifest SHA-256, Codex from the
-`openai/codex` GitHub release with a pinned per-target SHA-256) — no Node.js in
-the image. Codex's footprint is ~310 MB on disk, so `INSTALL_CODEX_CLI=false`
-exists for deployments that never run the codex harness.
+Claude Code, OpenAI Codex and Google Antigravity each ship as **one pinned
+native binary** (Claude from `downloads.claude.ai` with its manifest SHA-256;
+Codex from the `openai/codex` GitHub release and Antigravity from the
+`google-antigravity/antigravity-cli` GitHub release, each with a pinned
+per-target SHA-256) — no Node.js in the image. Codex's footprint is ~310 MB and
+Antigravity's ~320 MB on disk (a ~110 MB compressed download), so
+`INSTALL_CODEX_CLI=false` and
+`INSTALL_ANTIGRAVITY_CLI=false` exist for deployments that never run those
+harnesses.
 
 ### Checksum verification and version bumps
 
@@ -390,6 +420,7 @@ artifact never reaches the image.
 | `CURSOR_AGENT_VERSION` | `CURSOR_AGENT_PACKAGE_SHA256_LINUX_X64` / `_ARM64` in the `Dockerfile` — Cursor publishes no checksum file |
 | `CLAUDE_CODE_VERSION` | `manifest.json` checksum for the platform, from `downloads.claude.ai` |
 | `CODEX_VERSION` | `CODEX_PACKAGE_SHA256_LINUX_X64` / `_ARM64`, from the `openai/codex` release assets |
+| `ANTIGRAVITY_VERSION` | `ANTIGRAVITY_PACKAGE_SHA256_LINUX_X64` / `_ARM64` — `google-antigravity/antigravity-cli` publishes no checksum file |
 
 This is an integrity + pin check, not a signature check: hash and artifact come
 from the same upstream origin. It catches corruption, truncation, a swapped
@@ -426,7 +457,7 @@ Smoke that baseline binaries exist:
 
 ```bash
 docker run --rm --entrypoint /bin/bash multica-runtime:local -lc \
-  'command -v multica cursor-agent claude codex gh aws aws-sso asdf git ssh jq curl tini ready.sh materialize-secrets.sh materialize-aws.sh agent-harness.sh && claude --version && cursor-agent --version && codex --version && gh --version && aws --version && aws-sso version'
+  'command -v multica cursor-agent claude codex agy gh aws aws-sso asdf git ssh jq curl tini ready.sh materialize-secrets.sh materialize-aws.sh agent-harness.sh && claude --version && cursor-agent --version && codex --version && agy --version && gh --version && aws --version && aws-sso version'
 ```
 
 ### Compose (laptop parity)
@@ -434,7 +465,7 @@ docker run --rm --entrypoint /bin/bash multica-runtime:local -lc \
 Full walkthrough: [`docs/docker.md`](docs/docker.md).
 
 ```bash
-mkdir -p secrets/multica-home secrets/cursor secrets/claude secrets/codex secrets/git
+mkdir -p secrets/multica-home secrets/cursor secrets/claude secrets/codex secrets/antigravity secrets/git
 cp examples/secrets/multica-home/config.json.example secrets/multica-home/config.json
 cp examples/secrets/multica-home/daemon.id.example   secrets/multica-home/daemon.id
 # edit secrets/… then:
@@ -443,6 +474,8 @@ printf '%s' "$CURSOR_API_KEY" > secrets/cursor/CURSOR_API_KEY
 printf '%s' "$ANTHROPIC_API_KEY" > secrets/claude/ANTHROPIC_API_KEY
 # optional — OpenAI Codex harness, then set MULTICA_AGENT_CLI=codex (or a combination):
 printf '%s' "$OPENAI_API_KEY" > secrets/codex/OPENAI_API_KEY
+# optional — Google Antigravity harness, then set MULTICA_AGENT_CLI=antigravity:
+printf '%s' "$GEMINI_API_KEY" > secrets/antigravity/GEMINI_API_KEY
 printf '%s' "$GITHUB_TOKEN"   > secrets/git/GITHUB_TOKEN
 docker compose up -d --build
 docker compose ps      # healthy when ready.sh passes
@@ -473,7 +506,8 @@ See [`.env.example`](.env.example) for optional non-secret knobs. Tokens prefer 
 | `secrets/cursor/CURSOR_API_KEY` | Cursor harness auth (**required** while `MULTICA_AGENT_CLI` includes `cursor`, the default) |
 | `secrets/claude/ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_AUTH_TOKEN`) | Claude Code harness auth (**required** while `MULTICA_AGENT_CLI` includes `claude`) |
 | `secrets/codex/OPENAI_API_KEY` (or `secrets/codex/auth.json` from `codex login`) | OpenAI Codex harness auth (**required** while `MULTICA_AGENT_CLI` includes `codex`) — key is projected into `~/.codex/auth.json` |
-| `MULTICA_AGENT_CLI` | Harnesses provisioned + gated at boot: `cursor` (default) \| `claude` \| `codex` \| any combination. See [Agent CLI harnesses](#agent-cli-harnesses-multica_agent_cli). |
+| `secrets/antigravity/GEMINI_API_KEY` | Google Antigravity harness auth (**required** while `MULTICA_AGENT_CLI` includes `antigravity`) — the boot also writes `modelProvider: gemini` into `~/.gemini/antigravity-cli/settings.json` |
+| `MULTICA_AGENT_CLI` | Harnesses provisioned + gated at boot: `cursor` (default) \| `claude` \| `codex` \| `antigravity` \| any combination. See [Agent CLI harnesses](#agent-cli-harnesses-multica_agent_cli). |
 | `secrets/git/GITHUB_TOKEN` | git HTTPS PAT (**required** unless GitLab/Gitea **or** GitHub App trio **or** GHES password pair) |
 | `secrets/git/GITHUB_APP_*` | App ID + installation ID + PEM (alternative to `GITHUB_TOKEN`) |
 | `secrets/git/GITHUB_USER` + `GITHUB_PASSWORD` | GitHub Enterprise Server password pair (lowest priority; `github.com` rejects it) |
@@ -628,7 +662,7 @@ DNS routing alone is bypassable by hardcoded IPs. No "enforced" claim is made.
 - Repos are **not** cloned at image build or at container start. Register them in Multica workspace/project metadata; materialize with `multica repo checkout` during tasks (first task may cold-clone).
 - `asdf` is installed with plugin-install capability; pin tool versions (including AWS CLI) on the workspaces volume, not in the image. Upstream `aws-sso` is image-pinned at a fixed path for stable `credential_process` lines.
 - Image-pinned versions are bumped by Renovate, never auto-merged. Three pins have no GitHub releases to read, so they use `customDatasources` instead — see [Pinned dependency updates](docs/dependency-updates.md) for each source and its manual check.
-- Patterns inspired by community Multica runtimes (`tini`, non-root user, forge HTTPS helpers) — adapted for a Cursor + Claude Code + OpenAI Codex, asdf-based baseline.
+- Patterns inspired by community Multica runtimes (`tini`, non-root user, forge HTTPS helpers) — adapted for a Cursor + Claude Code + OpenAI Codex + Google Antigravity, asdf-based baseline.
 - **Harness ownership is split on purpose.** The Multica daemon (upstream `multica` CLI) owns harness invocation, stream protocol and output parsing; this image owns *provisioning* — install the pinned CLI, gate on its binary + credential, export the daemon's path/auth env. That is why the harness work here is a binary + credential + gate + docs change, not a new parser: adding a harness parser would mean patching the upstream CLI, not this repo.
 - `bin/agent-harness.sh` is the single place that knows what a harness needs (binary, credential vars, path overrides). Adding a harness is one `case` branch per helper plus a Dockerfile install step — the entrypoint does not change (Codex was added exactly that way).
 - AWS CLI ships with no baked credentials — prefer IRSA / instance role (see [AWS CLI auth tiers](#aws-auth-tiers)). ConfigMap `aws-sso` profiles + operator-exec login are supported for homelab (see [AWS profiles](#aws-profiles-configmaps--pvc-cache)); SSO cache lives on the workspaces PVC.

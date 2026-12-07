@@ -19,6 +19,8 @@ secrets/
   codex/            # only when MULTICA_AGENT_CLI includes `codex`
     OPENAI_API_KEY             # option 1: API key (projected into ~/.codex/auth.json)
     # auth.json                # option 2: a login from `codex login` (API key or ChatGPT OAuth)
+  antigravity/      # only when MULTICA_AGENT_CLI includes `antigravity`
+    GEMINI_API_KEY             # Gemini API key (the boot adds modelProvider=gemini)
   git/
     GITHUB_TOKEN    # Option A: static PAT (and/or GITLAB_TOKEN, GITEA_TOKEN)
     # Option B: GitHub App (org-safe; use instead of or preferred over PAT)
@@ -47,10 +49,11 @@ no extra Secret is needed for `gh`.
 ## Agent CLI harnesses
 
 `MULTICA_AGENT_CLI` (default `cursor`) names the harnesses this container
-provisions and hard-gates: `cursor`, `claude`, `codex`, or any combination.
-Claude needs **one** of `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
-`ANTHROPIC_AUTH_TOKEN`; Cursor needs `CURSOR_API_KEY`; Codex needs
-`OPENAI_API_KEY` **or** a pre-provisioned `auth.json`. A selected harness with
+provisions and hard-gates: `cursor`, `claude`, `codex`, `antigravity`, or any
+combination. Claude needs **one** of `ANTHROPIC_API_KEY`,
+`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`; Cursor needs
+`CURSOR_API_KEY`; Codex needs `OPENAI_API_KEY` **or** a pre-provisioned
+`auth.json`; Antigravity needs `GEMINI_API_KEY`. A selected harness with
 no credential is a hard boot failure (CrashLoop), not a silent fallback — see
 the root README
 [Agent CLI harnesses](../README.md#agent-cli-harnesses-multica_agent_cli).
@@ -60,6 +63,12 @@ Codex is special: the CLI authenticates from `$CODEX_HOME/auth.json` and ignores
 that file at boot (`codex login --with-api-key`, mode 0600). Mount a real
 `auth.json` instead when you already ran `codex login` (ChatGPT OAuth or an API
 key) — that file is projected unchanged and the env key is not applied.
+
+Antigravity is the same shape in a different place: `GEMINI_API_KEY` alone has
+no effect, so the entrypoint also writes `"modelProvider": "gemini"` into
+`~/.gemini/antigravity-cli/settings.json` (mode 0600, other keys preserved, an
+operator-provided `modelProvider` never overwritten). This is the Gemini **API
+key** tier, billed per token — not a Gemini subscription.
 
 ## Compose
 
@@ -77,6 +86,9 @@ printf '%s' 'cursor_…' > secrets/cursor/CURSOR_API_KEY
 # printf '%s' 'sk-…' > secrets/codex/OPENAI_API_KEY
 # # or mount a login created by `codex login` instead of the key:
 # # cp ~/.codex/auth.json secrets/codex/auth.json
+# Optional — Google Antigravity harness (needs MULTICA_AGENT_CLI=antigravity):
+# mkdir -p secrets/antigravity
+# printf '%s' 'AIza…' > secrets/antigravity/GEMINI_API_KEY
 # Option A — PAT:
 printf '%s' 'ghp_…'    > secrets/git/GITHUB_TOKEN
 # Option B — GitHub App (omit GITHUB_TOKEN when switching fully):

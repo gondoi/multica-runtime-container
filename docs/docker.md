@@ -10,15 +10,19 @@ and GitHub auth tiers. This doc only covers the Docker-specific mechanics.
 ### Build
 
 ```bash
-# All harnesses (default): Cursor + Claude Code + OpenAI Codex
+# All harnesses (default): Cursor + Claude Code + OpenAI Codex + Google Antigravity
 docker build -t multica-runtime:local .
 
 # Cursor-only, ~330 MB smaller (the claude gate then fails with a clear message)
 docker build --build-arg INSTALL_CLAUDE_CLI=false -t multica-runtime:local-cursor .
 
-# Never run the codex harness? Leave it out (~320 MB smaller; the codex gate
+# Never run the codex harness? Leave it out (~310 MB smaller; the codex gate
 # then fails with an actionable message):
 docker build --build-arg INSTALL_CODEX_CLI=false -t multica-runtime:local-nocodex .
+
+# Never run the antigravity harness? Leave it out (~320 MB smaller on disk;
+# the antigravity gate then fails with an actionable message):
+docker build --build-arg INSTALL_ANTIGRAVITY_CLI=false -t multica-runtime:local-noagy .
 ```
 
 Every pinned tarball/agent binary is checksum-verified before extraction, and a
@@ -31,16 +35,19 @@ Verify the baseline binaries exist without booting the daemon:
 
 ```bash
 docker run --rm --entrypoint /bin/bash multica-runtime:local -lc \
-  'command -v multica cursor-agent claude codex gh aws asdf git ssh jq curl tini ready.sh materialize-secrets.sh agent-harness.sh && claude --version && codex --version && gh --version && aws --version'
+  'command -v multica cursor-agent claude codex agy gh aws asdf git ssh jq curl tini ready.sh materialize-secrets.sh agent-harness.sh && claude --version && codex --version && agy --version && gh --version && aws --version'
 ```
 
 ### Agent CLI harnesses
 
 `MULTICA_AGENT_CLI` (default `cursor`) decides which harnesses the entrypoint
-provisions and hard-gates — `cursor`, `claude`, `codex`, or any comma
+provisions and hard-gates — `cursor`, `claude`, `codex`, `antigravity`, or any
+comma
 combination. Claude needs one of `ANTHROPIC_API_KEY`,
 `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`; Cursor needs
-`CURSOR_API_KEY`; Codex needs `OPENAI_API_KEY` or a pre-provisioned `auth.json`.
+`CURSOR_API_KEY`; Codex needs `OPENAI_API_KEY` or a pre-provisioned `auth.json`;
+Antigravity needs `GEMINI_API_KEY` (the boot also adds `modelProvider: gemini` to
+`~/.gemini/antigravity-cli/settings.json`).
 Each selected harness must have **both** its binary and a credential or the
 container exits non-zero (CrashLoop) with an actionable message. Full semantics
 and the credential-tier risk note:
@@ -89,14 +96,15 @@ These weaken isolation for every harness in the container, so they are not
 defaults: they ship commented out in `docker-compose.yml`.
 
 Harnesses you did **not** select are masked from the PATH the daemon and its
-tasks inherit (all three CLIs are installed in the image, so a Cursor-only
-deployment would otherwise still expose `claude` and `codex`). Check it against
+tasks inherit (all four CLIs are installed in the image, so a Cursor-only
+deployment would otherwise still expose `claude`, `codex` and `agy`). Check it
+against
 the daemon environment — `docker compose exec` shells start from the image env
 instead:
 
 ```bash
-# Cursor-only deployment: the daemon must not resolve claude or codex
-docker compose exec runtime bash -c 'p=$(pgrep -f "multica daemon" | head -1); d=$(tr "\0" "\n" </proc/$p/environ | sed -n "s/^PATH=//p"); for b in claude codex; do PATH=$d command -v $b || echo "$b masked"; done'
+# Cursor-only deployment: the daemon must not resolve claude, codex or agy
+docker compose exec runtime bash -c 'p=$(pgrep -f "multica daemon" | head -1); d=$(tr "\0" "\n" </proc/$p/environ | sed -n "s/^PATH=//p"); for b in claude codex agy; do PATH=$d command -v $b || echo "$b masked"; done'
 ```
 
 Masking is a boot-time PATH rewrite (no uninstall): restart with a different
@@ -141,6 +149,17 @@ repo root that mirrors the Kubernetes Secret-mount contract using a local
    printf '%s' "$OPENAI_API_KEY" > secrets/codex/OPENAI_API_KEY
    # or: cp ~/.codex/auth.json secrets/codex/auth.json   # a `codex login` login
    # then run compose with MULTICA_AGENT_CLI=codex (or cursor,claude,codex)
+   ```
+
+   For the Google Antigravity harness, create `secrets/antigravity/` with the
+   Gemini API key — the boot also writes `modelProvider: gemini` into
+   `~/.gemini/antigravity-cli/settings.json` because the key alone has no effect
+   on the CLI:
+
+   ```bash
+   mkdir -p secrets/antigravity
+   printf '%s' "$GEMINI_API_KEY" > secrets/antigravity/GEMINI_API_KEY
+   # then run compose with MULTICA_AGENT_CLI=antigravity (or a combination)
    ```
 
    To use the GitHub App tier instead of a PAT, drop `secrets/git/GITHUB_TOKEN`

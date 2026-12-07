@@ -1,7 +1,7 @@
 # Multica runtime home-base — compose / laptop parity with the K8s Secret
 # mount contract (no cluster required).
 #
-#   mkdir -p secrets/multica-home secrets/cursor secrets/claude secrets/codex secrets/git
+#   mkdir -p secrets/multica-home secrets/cursor secrets/claude secrets/codex secrets/antigravity secrets/git
 #   cp examples/secrets/multica-home/config.json.example secrets/multica-home/config.json
 #   cp examples/secrets/multica-home/daemon.id.example   secrets/multica-home/daemon.id
 #   printf '%s' "$CURSOR_API_KEY" > secrets/cursor/CURSOR_API_KEY
@@ -9,6 +9,8 @@
 #   printf '%s' "$ANTHROPIC_API_KEY" > secrets/claude/ANTHROPIC_API_KEY
 #   # optional OpenAI Codex harness (MULTICA_AGENT_CLI=codex):
 #   printf '%s' "$OPENAI_API_KEY" > secrets/codex/OPENAI_API_KEY
+#   # optional Google Antigravity harness (MULTICA_AGENT_CLI=antigravity):
+#   printf '%s' "$GEMINI_API_KEY" > secrets/antigravity/GEMINI_API_KEY
 #   printf '%s' "$GITHUB_TOKEN"   > secrets/git/GITHUB_TOKEN
 #   # optional aws-sso profiles: SecureStore passphrase for non-TTY tasks
 #   # (either export AWS_SSO_FILE_PASSWORD in .env, or write it to the file below
@@ -68,9 +70,14 @@ services:
       # auth.json created by `codex login` (API key or ChatGPT OAuth).
       OPENAI_API_KEY_FILE: /run/secrets/codex/OPENAI_API_KEY
       CODEX_AUTH_JSON_FILE: /run/secrets/codex/auth.json
+      # Google Antigravity harness credentials (only read when MULTICA_AGENT_CLI
+      # includes antigravity). Gemini API-key tier: the boot also writes
+      # modelProvider=gemini into ~/.gemini/antigravity-cli/settings.json,
+      # because GEMINI_API_KEY alone has no effect on the CLI.
+      GEMINI_API_KEY_FILE: /run/secrets/antigravity/GEMINI_API_KEY
       # Agent CLI harnesses provisioned + gated at boot: cursor | claude |
-      # codex | any comma combination (e.g. cursor,claude,codex). Default cursor
-      # = pre-Claude boot contract unchanged.
+      # codex | antigravity | any comma combination. Default cursor = pre-Claude
+      # boot contract unchanged.
       MULTICA_AGENT_CLI: ${MULTICA_AGENT_CLI:-cursor}
       GITHUB_TOKEN_FILE: /run/secrets/git/GITHUB_TOKEN
       # AWS auth: prefer IRSA/instance-profile where available (README tiers).
@@ -99,6 +106,7 @@ services:
       - ./secrets/cursor:/run/secrets/cursor:ro
       - ./secrets/claude:/run/secrets/claude:ro
       - ./secrets/codex:/run/secrets/codex:ro
+      - ./secrets/antigravity:/run/secrets/antigravity:ro
       - ./secrets/git:/run/secrets/git:ro
       # Optional — AWS auth tier 3 static keys (mounted config/credentials).
       # - ./secrets/aws:/run/secrets/aws:ro

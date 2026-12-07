@@ -16,6 +16,7 @@
 #   ${ANTHROPIC_AUTH_TOKEN_FILE:-/run/secrets/claude/ANTHROPIC_AUTH_TOKEN}
 #   ${OPENAI_API_KEY_FILE:-/run/secrets/codex/OPENAI_API_KEY}
 #   ${CODEX_AUTH_JSON_FILE:-/run/secrets/codex/auth.json}
+#   ${GEMINI_API_KEY_FILE:-/run/secrets/antigravity/GEMINI_API_KEY}
 #   ${GITHUB_TOKEN_FILE:-/run/secrets/git/GITHUB_TOKEN}
 #   ${GITHUB_USER_FILE:-/run/secrets/git/GITHUB_USER}
 #   ${GITHUB_PASSWORD_FILE:-/run/secrets/git/GITHUB_PASSWORD}
@@ -118,6 +119,13 @@ if [ -f "$_codex_auth_src" ]; then
   fi
 fi
 unset _codex_auth_src _codex_home
+# ── Google Antigravity harness credentials ───────────────────────────────
+# Gemini API-key tier (the supported path). The key alone is not enough: the
+# CLI also needs `"modelProvider": "gemini"` in its settings.json, which
+# bin/agent-harness.sh writes at boot once this has lifted the key into env.
+# Lifted into env only — the daemon passes it to the `agy` process it spawns and
+# it is never logged.
+read_secret_file GEMINI_API_KEY "${GEMINI_API_KEY_FILE:-/run/secrets/antigravity/GEMINI_API_KEY}"
 read_secret_file GITHUB_TOKEN "${GITHUB_TOKEN_FILE:-/run/secrets/git/GITHUB_TOKEN}"
 # GitHub Enterprise Server password tier (lowest priority) + host selector.
 read_secret_file GITHUB_USER "${GITHUB_USER_FILE:-/run/secrets/git/GITHUB_USER}"
