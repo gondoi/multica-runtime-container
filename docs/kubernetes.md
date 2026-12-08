@@ -143,30 +143,49 @@ kubectl -n multica-runtime logs deploy/multica-runtime | grep 'harness codex'
 
 #### Google Antigravity
 
-Same pattern. The Gemini API-key tier needs two things: `GEMINI_API_KEY` and
-`"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`. The
-pod writes the setting at boot when the key is present, so the Secret only
-carries the key.
+Same pattern. Two credential tiers, either satisfies the boot gate.
+
+**API-key tier (supported).** The Gemini API key needs two things:
+`GEMINI_API_KEY` and `"modelProvider": "gemini"` in
+`~/.gemini/antigravity-cli/settings.json`. The pod writes the setting at boot
+when the key is present, so the Secret only carries the key.
+
+**Account sign-in tier (experimental).** A pre-captured `agy` sign-in pays with
+a Gemini/Google AI subscription instead of API credits. Capture
+`~/.gemini/antigravity-cli/antigravity-oauth-token` with an interactive `agy`
+sign-in on a machine with a browser and put that file content in the Secret
+under the key `antigravity-oauth-token`. The pod copies it into the agent home
+with mode 0600 and does **not** write `modelProvider`, so an ambient
+`GEMINI_API_KEY` cannot override the subscription credential. Upstream token
+storage is still fragile at `agy` 1.5.25
+([#479](https://github.com/google-antigravity/antigravity-cli/issues/479),
+[#2098](https://github.com/google-antigravity/antigravity-cli/issues/2098)), so
+the API-key tier stays the supported path.
 
 1. Add the `antigravity` Secret from the commented block in
-   `secret.example.yaml` (`multica-runtime-antigravity`, current tier has one key:
-   `GEMINI_API_KEY`).
-2. Uncomment `GEMINI_API_KEY_FILE`, the `antigravity` `volumeMount`, and the
-   `antigravity` volume in `deployment.yaml`.
+   `secret.example.yaml` (`multica-runtime-antigravity`) with the credential you
+   use: `GEMINI_API_KEY`, or `antigravity-oauth-token`, or both.
+2. Uncomment the matching env var (`GEMINI_API_KEY_FILE` and/or
+   `ANTIGRAVITY_OAUTH_TOKEN_FILE`), the `antigravity` `volumeMount`, and the
+   `antigravity` volume in `deployment.yaml`. The volume's `items` list must name
+   only the keys you actually created.
 3. Set `MULTICA_AGENT_CLI` to `antigravity` (or a combination).
 
 The Secret stays **commented** in the example for the same reason as the
 Claude/Codex ones: a mounted-but-absent Secret (or a missing key in `items`)
-fails the pod mount instead of the boot gate. This is the **API-key** tier,
-billed per token by the Gemini API — not a Gemini subscription. The
-subscription (account sign-in) tier is experimental and not wired here yet.
+fails the pod mount instead of the boot gate. The API-key tier is billed per
+token by the Gemini API — not a Gemini subscription.
 
 Verify from inside the pod:
 
 ```bash
 kubectl -n multica-runtime exec deploy/multica-runtime -- agy --version
+# API-key tier:
 kubectl -n multica-runtime exec deploy/multica-runtime -- \
   cat /home/agent/.gemini/antigravity-cli/settings.json   # modelProvider: gemini
+# subscription tier (experimental): the token file, never its contents
+kubectl -n multica-runtime exec deploy/multica-runtime -- \
+  ls -l /home/agent/.gemini/antigravity-cli/antigravity-oauth-token
 kubectl -n multica-runtime logs deploy/multica-runtime | grep 'harness antigravity'
 ```
 

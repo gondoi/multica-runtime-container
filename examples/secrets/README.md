@@ -21,6 +21,9 @@ secrets/
     # auth.json                # option 2: a login from `codex login` (API key or ChatGPT OAuth)
   antigravity/      # only when MULTICA_AGENT_CLI includes `antigravity`
     GEMINI_API_KEY             # Gemini API key (the boot adds modelProvider=gemini)
+    # antigravity-oauth-token  # experimental subscription tier: `agy` account
+    #                          # sign-in token file (copied into the agent home,
+    #                          # 0600; modelProvider is then NOT written)
   git/
     GITHUB_TOKEN    # Option A: static PAT (and/or GITLAB_TOKEN, GITEA_TOKEN)
     # Option B: GitHub App (org-safe; use instead of or preferred over PAT)
@@ -70,6 +73,16 @@ no effect, so the entrypoint also writes `"modelProvider": "gemini"` into
 operator-provided `modelProvider` never overwritten). This is the Gemini **API
 key** tier, billed per token — not a Gemini subscription.
 
+The **experimental** subscription tier instead ships a pre-captured account
+sign-in as `antigravity-oauth-token`: sign in to `agy` interactively on a machine
+with a browser, then copy `~/.gemini/antigravity-cli/antigravity-oauth-token`
+into `secrets/antigravity/`. The boot copies it to the agent home with mode 0600
+and does **not** write `modelProvider`, so a stray `GEMINI_API_KEY` cannot
+override the subscription credential. Upstream token storage is fragile at `agy`
+1.5.25 ([#479](https://github.com/google-antigravity/antigravity-cli/issues/479),
+[#2098](https://github.com/google-antigravity/antigravity-cli/issues/2098)), so
+the API-key tier stays the supported path.
+
 ## Compose
 
 ```bash
@@ -89,6 +102,10 @@ printf '%s' 'cursor_…' > secrets/cursor/CURSOR_API_KEY
 # Optional — Google Antigravity harness (needs MULTICA_AGENT_CLI=antigravity):
 # mkdir -p secrets/antigravity
 # printf '%s' 'AIza…' > secrets/antigravity/GEMINI_API_KEY
+# # EXPERIMENTAL subscription tier instead of the key — an `agy` account sign-in
+# # captured on a machine with a browser (the key must then be absent/ignored):
+# # cp ~/.gemini/antigravity-cli/antigravity-oauth-token \
+# #    secrets/antigravity/antigravity-oauth-token
 # Option A — PAT:
 printf '%s' 'ghp_…'    > secrets/git/GITHUB_TOKEN
 # Option B — GitHub App (omit GITHUB_TOKEN when switching fully):

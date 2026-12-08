@@ -72,12 +72,19 @@ spec:
             # - name: CODEX_AUTH_JSON_FILE
             #   value: /run/secrets/codex/auth.json
             # Google Antigravity harness (use with MULTICA_AGENT_CLI=antigravity
-            # or a combination). Gemini API-key tier: the boot also writes
-            # modelProvider=gemini into ~/.gemini/antigravity-cli/settings.json,
-            # because the key alone has no effect on the CLI. Requires the
-            # `antigravity` Secret + volume/mount further down.
+            # or a combination). Two credential tiers, either one is enough:
+            #   1. Gemini API key (SUPPORTED): the boot also writes
+            #      modelProvider=gemini into ~/.gemini/antigravity-cli/settings.json,
+            #      because the key alone has no effect on the CLI.
+            #   2. Account OAuth token file (EXPERIMENTAL subscription tier):
+            #      projected to ~/.gemini/antigravity-cli/antigravity-oauth-token
+            #      (0600) and modelProvider is then NOT written. Capture it with
+            #      an interactive `agy` sign-in, then store it in the Secret.
+            # Requires the `antigravity` Secret + volume/mount further down.
             # - name: GEMINI_API_KEY_FILE
             #   value: /run/secrets/antigravity/GEMINI_API_KEY
+            # - name: ANTIGRAVITY_OAUTH_TOKEN_FILE
+            #   value: /run/secrets/antigravity/antigravity-oauth-token
             - name: GITHUB_TOKEN_FILE
               value: /run/secrets/git/GITHUB_TOKEN
             # Optional GitHub App path (org-safe; replaces PAT when mounted):
@@ -178,7 +185,8 @@ spec:
             #   readOnly: true
             # Optional — Google Antigravity harness credentials (see antigravity
             # Secret in secret.example.yaml). Uncomment together with the volume
-            # below and the GEMINI_API_KEY_FILE env var above.
+            # below and the GEMINI_API_KEY_FILE / ANTIGRAVITY_OAUTH_TOKEN_FILE env
+            # vars above.
             # - name: antigravity
             #   mountPath: /run/secrets/antigravity
             #   readOnly: true
@@ -260,15 +268,19 @@ spec:
         #     items:
         #       - key: OPENAI_API_KEY
         #         path: OPENAI_API_KEY
-        # Optional — Google Antigravity harness (Gemini API-key tier). Then
-        # uncomment the GEMINI_API_KEY_FILE env var and the `antigravity`
-        # volumeMount above.
+        # Optional — Google Antigravity harness. Gemini API-key tier (supported)
+        # OR an account OAuth token file (subscription tier, experimental); put
+        # only the one you use in `items`, then uncomment the matching env var
+        # and the `antigravity` volumeMount above.
         # - name: antigravity
         #   secret:
         #     secretName: multica-runtime-antigravity
         #     items:
         #       - key: GEMINI_API_KEY
         #         path: GEMINI_API_KEY
+        #       # subscription tier (experimental) instead of / alongside:
+        #       # - key: antigravity-oauth-token
+        #       #   path: antigravity-oauth-token
         - name: git
           secret:
             secretName: multica-runtime-git

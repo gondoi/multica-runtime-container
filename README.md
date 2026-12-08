@@ -93,7 +93,7 @@ Order:
 2. Materialize Secret-projected Multica home (`config.json` + `daemon.id`) into ephemeral `~/.multica`; load Cursor/git token (and optional GitHub App) files, plus the Claude Code / Codex / Antigravity harness credentials
 3. Wire optional AWS ConfigMaps into PVC-backed `~/.aws` + `~/.config/aws-sso` (SSO cache on workspaces volume)
 3b. Optional egress control (`MULTICA_EGRESS_PROXY=iron-proxy`): validate the proxy's MITM CA, build one trust bundle (system CAs + proxy CA) and export it through the per-toolchain CA env vars — **fails closed** when the CA is missing/unusable. Default off. See [Egress control](#egress-control-optional)
-4. Hard gates — required binaries (`multica`, `gh`, `git`, `jq`, `curl`, `asdf`, `aws`, `aws-sso`), Multica auth, forge token **or** GitHub App / GHES credentials, and every harness named by `MULTICA_AGENT_CLI` (`cursor` → `cursor-agent` + `CURSOR_API_KEY`; `claude` → `claude` + an Anthropic credential; `codex` → `codex` + `OPENAI_API_KEY` or a pre-provisioned `$CODEX_HOME/auth.json`; `antigravity` → `agy` + `GEMINI_API_KEY`). Codex's key is projected into `~/.codex/auth.json` and Antigravity's `modelProvider` into `~/.gemini/antigravity-cli/settings.json` here. Harnesses it did **not** name are then masked out of the daemon/task `PATH`
+4. Hard gates — required binaries (`multica`, `gh`, `git`, `jq`, `curl`, `asdf`, `aws`, `aws-sso`), Multica auth, forge token **or** GitHub App / GHES credentials, and every harness named by `MULTICA_AGENT_CLI` (`cursor` → `cursor-agent` + `CURSOR_API_KEY`; `claude` → `claude` + an Anthropic credential; `codex` → `codex` + `OPENAI_API_KEY` or a pre-provisioned `$CODEX_HOME/auth.json`; `antigravity` → `agy` + `GEMINI_API_KEY` or an account OAuth token file). Codex's key is projected into `~/.codex/auth.json`, Antigravity's `modelProvider` into `~/.gemini/antigravity-cli/settings.json` and its mounted OAuth token file into the same directory at 0600. Harnesses it did **not** name are then masked out of the daemon/task `PATH`
 5. Configure git HTTPS credential helper; validate `MULTICA_LOG_LEVEL`; report AWS credential source
 6. `multica login` (token refresh) → **re-pin workspace** → daemon start --foreground
 
@@ -116,6 +116,7 @@ Multica home is **Secret-projected** — there is **no** Multica-home PVC. Only 
 | `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_AUTH_TOKEN` | `/run/secrets/claude/` | Claude Code harness (`claude`) — one of the three |
 | `OPENAI_API_KEY` **or** `auth.json` | `/run/secrets/codex/` | OpenAI Codex harness (`codex`) — the key is projected into `~/.codex/auth.json` at boot; a mounted `auth.json` (`codex login`) is used as-is |
 | `GEMINI_API_KEY` | `/run/secrets/antigravity/GEMINI_API_KEY` | Google Antigravity harness (`antigravity`) — Gemini API-key tier; the boot adds `modelProvider: gemini` to `~/.gemini/antigravity-cli/settings.json` |
+| `antigravity-oauth-token` | `/run/secrets/antigravity/antigravity-oauth-token` | Google Antigravity harness (`antigravity`) — **experimental** subscription tier: a pre-captured account sign-in, copied to `~/.gemini/antigravity-cli/antigravity-oauth-token` (0600); `modelProvider` is then left alone |
 | `GITHUB_TOKEN` (etc.) | `/run/secrets/git/GITHUB_TOKEN` | git HTTPS via static PAT (personal / orgs that allow PATs) |
 | `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, `GITHUB_APP_PRIVATE_KEY` | `/run/secrets/git/` | git HTTPS via short-lived App installation tokens (org-safe; preferred when PATs are banned) |
 | `GITHUB_USER`, `GITHUB_PASSWORD` | `/run/secrets/git/` | git HTTPS via username + password — **GitHub Enterprise Server only**, lowest priority |
@@ -145,7 +146,7 @@ harnesses this container provisions and **hard-gates**:
 | `cursor` (default) | `cursor-agent` | `CURSOR_API_KEY` |
 | `claude` | `claude` | `ANTHROPIC_API_KEY` **or** `CLAUDE_CODE_OAUTH_TOKEN` **or** `ANTHROPIC_AUTH_TOKEN` |
 | `codex` | `codex` | `OPENAI_API_KEY` **or** a pre-provisioned `$CODEX_HOME/auth.json` |
-| `antigravity` | `agy` | `GEMINI_API_KEY` |
+| `antigravity` | `agy` | `GEMINI_API_KEY` **or** an account OAuth token file (`antigravity-oauth-token`, experimental) |
 | `cursor,claude,codex,antigravity` | all | all (each harness needs its own) |
 
 - A selected harness with a missing binary or credential is a **hard boot
@@ -231,17 +232,33 @@ they are opt-in rather than image defaults.
 | Tier | Credential | Status | Notes |
 | --- | --- | --- | --- |
 | 1 · Gemini API key | `GEMINI_API_KEY` (env or `/run/secrets/antigravity/GEMINI_API_KEY`) | **Supported** | Needs `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json` too — neither alone works. Billed per token by the Gemini API; **not** a Gemini/Google AI subscription. |
-| 2 · Account sign-in (subscription) | OAuth token file from an interactive `agy` sign-in | **Not shipped yet** (separate ticket) | The tier that uses a Gemini subscription. Upstream `agy` token storage in a keyring-less Linux container is fragile: [issue #479](https://github.com/google-antigravity/antigravity-cli/issues/479) (a fresh process rejects a token a previous process wrote) and [#2098](https://github.com/google-antigravity/antigravity-cli/issues/2098) (a concurrent refresh overwrites the file with `{"token":null}`). |
+| 2 · Account sign-in (subscription) | OAuth token file from an interactive `agy` sign-in (mount at `/run/secrets/antigravity/antigravity-oauth-token`, or point `ANTIGRAVITY_OAUTH_TOKEN_FILE` elsewhere) | **Experimental** | The tier that spends a Gemini/Google AI subscription instead of API credits. The boot copies the file to `~/.gemini/antigravity-cli/antigravity-oauth-token` (mode 0600, agent-owned, in `$HOME` — never on the shared workspaces volume) and does **not** write `modelProvider`. Upstream `agy` token storage in a keyring-less Linux container is fragile: [issue #479](https://github.com/google-antigravity/antigravity-cli/issues/479) (a fresh process rejects a token a previous process wrote) and [#2098](https://github.com/google-antigravity/antigravity-cli/issues/2098) (a concurrent refresh overwrites the file with `{"token":null}`), both open at `agy` 1.5.25. |
 | 3 · ADC | `AGY_ADC_AUTH=true` + Google Cloud Application Default Credentials | Documented only | Gemini Enterprise / pay-as-you-go; not wired in this image. |
 
-The API-key tier is what this image provisions and gates today. `GEMINI_API_KEY`
-on its own has no effect on the CLI, so the boot also writes
+The **API-key tier is the supported path**; the subscription tier is experimental
+until a real run is recorded (see
+[Running with a subscription](#running-with-the-subscription-tier-experimental)).
+`GEMINI_API_KEY` on its own has no effect on the CLI, so the boot also writes
 `"modelProvider": "gemini"` into `~/.gemini/antigravity-cli/settings.json`
 (mode 0600). It only does so when the key is present, it preserves any other
 keys already in that file, an operator-provided `modelProvider` is never
-overwritten, and it is skipped entirely when a sign-in token file is
-provisioned — so an ambient API key can never silently override a subscription
-credential once tier 2 ships.
+overwritten, and it is skipped entirely when a sign-in token file is mounted —
+so an ambient API key can never silently override the subscription credential.
+
+#### Running with the subscription tier (experimental)
+
+1. On a machine **with a browser**, sign in to `agy` interactively.
+2. Copy `~/.gemini/antigravity-cli/antigravity-oauth-token` to
+   `secrets/antigravity/antigravity-oauth-token` (compose) or into the
+   `multica-runtime-antigravity` Secret under the key `antigravity-oauth-token`
+   (k8s). Never commit a real token; `examples/secrets/antigravity/` and the
+   k8s Secret example carry placeholders only.
+3. Start with `MULTICA_AGENT_CLI=antigravity`. The gate passes on the token file
+   alone; the boot logs `antigravity: account OAuth token file projected → …`
+   and never prints the token value.
+4. If it fails, fall back to the API-key tier above. Report the outcome — the
+   tier degrades to documentation plus a named upstream wait, not a silent
+   broken feature.
 
 ### GitHub auth precedence (App > PAT > password)
 
@@ -476,6 +493,9 @@ printf '%s' "$ANTHROPIC_API_KEY" > secrets/claude/ANTHROPIC_API_KEY
 printf '%s' "$OPENAI_API_KEY" > secrets/codex/OPENAI_API_KEY
 # optional — Google Antigravity harness, then set MULTICA_AGENT_CLI=antigravity:
 printf '%s' "$GEMINI_API_KEY" > secrets/antigravity/GEMINI_API_KEY
+# optional EXPERIMENTAL subscription tier instead of that key — an `agy` account
+# sign-in captured on a machine with a browser:
+# cp ~/.gemini/antigravity-cli/antigravity-oauth-token secrets/antigravity/antigravity-oauth-token
 printf '%s' "$GITHUB_TOKEN"   > secrets/git/GITHUB_TOKEN
 docker compose up -d --build
 docker compose ps      # healthy when ready.sh passes
@@ -506,7 +526,7 @@ See [`.env.example`](.env.example) for optional non-secret knobs. Tokens prefer 
 | `secrets/cursor/CURSOR_API_KEY` | Cursor harness auth (**required** while `MULTICA_AGENT_CLI` includes `cursor`, the default) |
 | `secrets/claude/ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_AUTH_TOKEN`) | Claude Code harness auth (**required** while `MULTICA_AGENT_CLI` includes `claude`) |
 | `secrets/codex/OPENAI_API_KEY` (or `secrets/codex/auth.json` from `codex login`) | OpenAI Codex harness auth (**required** while `MULTICA_AGENT_CLI` includes `codex`) — key is projected into `~/.codex/auth.json` |
-| `secrets/antigravity/GEMINI_API_KEY` | Google Antigravity harness auth (**required** while `MULTICA_AGENT_CLI` includes `antigravity`) — the boot also writes `modelProvider: gemini` into `~/.gemini/antigravity-cli/settings.json` |
+| `secrets/antigravity/GEMINI_API_KEY` (or `secrets/antigravity/antigravity-oauth-token`) | Google Antigravity harness auth (**required** while `MULTICA_AGENT_CLI` includes `antigravity`) — the key tier also writes `modelProvider: gemini` into `~/.gemini/antigravity-cli/settings.json`; the token file is the experimental subscription tier |
 | `MULTICA_AGENT_CLI` | Harnesses provisioned + gated at boot: `cursor` (default) \| `claude` \| `codex` \| `antigravity` \| any combination. See [Agent CLI harnesses](#agent-cli-harnesses-multica_agent_cli). |
 | `secrets/git/GITHUB_TOKEN` | git HTTPS PAT (**required** unless GitLab/Gitea **or** GitHub App trio **or** GHES password pair) |
 | `secrets/git/GITHUB_APP_*` | App ID + installation ID + PEM (alternative to `GITHUB_TOKEN`) |

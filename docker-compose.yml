@@ -11,6 +11,11 @@
 #   printf '%s' "$OPENAI_API_KEY" > secrets/codex/OPENAI_API_KEY
 #   # optional Google Antigravity harness (MULTICA_AGENT_CLI=antigravity):
 #   printf '%s' "$GEMINI_API_KEY" > secrets/antigravity/GEMINI_API_KEY
+#   # EXPERIMENTAL subscription tier (a Gemini subscription instead of API
+#   # credits): sign in to `agy` interactively on a machine with a browser and
+#   # copy the token file. The API-key tier above stays the supported path.
+#   # cp ~/.gemini/antigravity-cli/antigravity-oauth-token \
+#   #    secrets/antigravity/antigravity-oauth-token
 #   printf '%s' "$GITHUB_TOKEN"   > secrets/git/GITHUB_TOKEN
 #   # optional aws-sso profiles: SecureStore passphrase for non-TTY tasks
 #   # (either export AWS_SSO_FILE_PASSWORD in .env, or write it to the file below
@@ -71,10 +76,17 @@ services:
       OPENAI_API_KEY_FILE: /run/secrets/codex/OPENAI_API_KEY
       CODEX_AUTH_JSON_FILE: /run/secrets/codex/auth.json
       # Google Antigravity harness credentials (only read when MULTICA_AGENT_CLI
-      # includes antigravity). Gemini API-key tier: the boot also writes
-      # modelProvider=gemini into ~/.gemini/antigravity-cli/settings.json,
+      # includes antigravity). Gemini API-key tier (supported): the boot also
+      # writes modelProvider=gemini into ~/.gemini/antigravity-cli/settings.json,
       # because GEMINI_API_KEY alone has no effect on the CLI.
       GEMINI_API_KEY_FILE: /run/secrets/antigravity/GEMINI_API_KEY
+      # Account OAuth token file (subscription tier, EXPERIMENTAL). When this
+      # file exists the boot copies it to
+      # ~/.gemini/antigravity-cli/antigravity-oauth-token (0600) and does NOT
+      # write modelProvider, so an ambient GEMINI_API_KEY cannot override the
+      # subscription credential. Upstream agy token storage is still fragile
+      # (issues #479, #2098) — the API-key tier is the supported path.
+      ANTIGRAVITY_OAUTH_TOKEN_FILE: /run/secrets/antigravity/antigravity-oauth-token
       # Agent CLI harnesses provisioned + gated at boot: cursor | claude |
       # codex | antigravity | any comma combination. Default cursor = pre-Claude
       # boot contract unchanged.

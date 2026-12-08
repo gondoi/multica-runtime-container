@@ -10,7 +10,7 @@ No Ingress.
 | Secret `multica-runtime-cursor` | `/run/secrets/cursor/CURSOR_API_KEY` | Cursor harness (`MULTICA_AGENT_CLI` includes `cursor`, the default) |
 | Secret `multica-runtime-claude` *(optional, commented)* | `/run/secrets/claude/{ANTHROPIC_API_KEY,CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_AUTH_TOKEN}` | Claude Code harness (`MULTICA_AGENT_CLI` includes `claude`) — mount only the one key present |
 | Secret `multica-runtime-codex` *(optional, commented)* | `/run/secrets/codex/{OPENAI_API_KEY,auth.json}` | OpenAI Codex harness (`MULTICA_AGENT_CLI` includes `codex`) — mount only the one key present |
-| Secret `multica-runtime-antigravity` *(optional, commented)* | `/run/secrets/antigravity/GEMINI_API_KEY` | Google Antigravity harness (`MULTICA_AGENT_CLI` includes `antigravity`) — Gemini API-key tier; the boot adds `modelProvider: gemini` to `~/.gemini/antigravity-cli/settings.json` |
+| Secret `multica-runtime-antigravity` *(optional, commented)* | `/run/secrets/antigravity/{GEMINI_API_KEY,antigravity-oauth-token}` | Google Antigravity harness (`MULTICA_AGENT_CLI` includes `antigravity`) — Gemini API-key tier (the boot adds `modelProvider: gemini` to `~/.gemini/antigravity-cli/settings.json`), or the **experimental** account OAuth token file (subscription tier) instead |
 | Secret `multica-runtime-git` | `/run/secrets/git/GITHUB_TOKEN` **or** `GITHUB_APP_*` | git HTTPS for lazy `repo checkout` (PAT or App) |
 | ConfigMap `multica-runtime-aws` | `/run/config/aws/config` | Literal `~/.aws/config` fragment (generic stub in examples) |
 | ConfigMap `multica-runtime-aws-sso` | `/run/config/aws-sso/config.yaml` | `aws-sso` config (StartUrl, UrlAction=print) |
@@ -43,10 +43,20 @@ Codex follows the same pattern with `multica-runtime-codex`: either
 namespaces; the deployment's commented `securityContext` block covers the case
 where your runtime's default seccomp/AppArmor profile blocks it.
 
-Antigravity uses `multica-runtime-antigravity` with one key, `GEMINI_API_KEY`.
-The key alone is not enough — `agy` requires `"modelProvider": "gemini"` in
-`~/.gemini/antigravity-cli/settings.json`, which the boot writes for you. This
-is the Gemini **API-key** tier (pay per token), not a Gemini subscription.
+Antigravity uses `multica-runtime-antigravity` with one of two credentials:
+
+- `GEMINI_API_KEY` — the **supported** Gemini API-key tier. The key alone is not
+  enough: `agy` requires `"modelProvider": "gemini"` in
+  `~/.gemini/antigravity-cli/settings.json`, which the boot writes for you. Pay
+  per token; this is not a Gemini subscription.
+- `antigravity-oauth-token` — the **experimental** subscription tier. Capture it
+  with an interactive `agy` sign-in on a machine with a browser, store the token
+  file in the Secret, and uncomment `ANTIGRAVITY_OAUTH_TOKEN_FILE`. The boot
+  copies it into the agent home at mode 0600 and then does not write
+  `modelProvider`, so an ambient `GEMINI_API_KEY` cannot override it. Upstream
+  token storage is still fragile at `agy` 1.5.25
+  ([#479](https://github.com/google-antigravity/antigravity-cli/issues/479),
+  [#2098](https://github.com/google-antigravity/antigravity-cli/issues/2098)).
 
 ## AWS credentials
 

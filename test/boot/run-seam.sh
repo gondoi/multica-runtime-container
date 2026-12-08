@@ -14,7 +14,9 @@
 #     a Secret-mounted auth.json projected instead, and its Linux sandbox usable
 #   - Google Antigravity harness: `agy` runs as the non-root user, the Gemini
 #     API-key tier bootstraps modelProvider=gemini in settings.json, and the key
-#     reaches the daemon env without ever appearing in the logs
+#     reaches the daemon env without ever appearing in the logs; the
+#     subscription tier (experimental) projects a mounted account OAuth token
+#     file into $HOME at 0600 and never writes modelProvider
 #   - Harness PATH mask: harnesses MULTICA_AGENT_CLI did not select are
 #     unresolvable in the daemon/task PATH (BOX-112)
 #   - login workspace_id clobber → re-pin from Secret / MULTICA_WORKSPACE slug
@@ -51,6 +53,8 @@ cname_claude=""
 cname_codex=""
 cname_codexproj=""
 cname_antigravity=""
+cname_antigravity_token=""
+cname_antigravity_token_key=""
 cname_machine=""
 cname_nolog=""
 cname_wedged=""
@@ -74,6 +78,8 @@ cleanup() {
   [ -n "$cname_codex" ] && docker rm -f "$cname_codex" >/dev/null 2>&1 || true
   [ -n "$cname_codexproj" ] && docker rm -f "$cname_codexproj" >/dev/null 2>&1 || true
   [ -n "$cname_antigravity" ] && docker rm -f "$cname_antigravity" >/dev/null 2>&1 || true
+  [ -n "$cname_antigravity_token" ] && docker rm -f "$cname_antigravity_token" >/dev/null 2>&1 || true
+  [ -n "$cname_antigravity_token_key" ] && docker rm -f "$cname_antigravity_token_key" >/dev/null 2>&1 || true
   [ -n "$cname_nolog" ] && docker rm -f "$cname_nolog" >/dev/null 2>&1 || true
   [ -n "$cname_wedged" ] && docker rm -f "$cname_wedged" >/dev/null 2>&1 || true
   [ -n "$cname_awsnopin" ] && docker rm -f "$cname_awsnopin" >/dev/null 2>&1 || true
@@ -734,6 +740,91 @@ if log_has "$cname_antigravity" 'gemini-boot_seam_fixture'; then
   bad "antigravity credential leaked into the boot log"
 else
   ok "antigravity credential never appears in container logs"
+fi
+
+echo "==> Happy path — Google Antigravity subscription tier (mounted OAuth token file, no API key)"
+cname_antigravity_token="multica-boot-seam-antigravity-token-$$"
+docker run -d --name "$cname_antigravity_token" \
+  --env-file "$FIX/happy-antigravity-token.env" \
+  -v "$STUB:/usr/local/bin/multica:ro" \
+  -v "$SECRETS/antigravity:/run/secrets/antigravity:ro" \
+  "$IMAGE" >/dev/null
+assert_ready_container "$cname_antigravity_token" "happy/antigravity-token Ready"
+
+if wait_log "$cname_antigravity_token" 'account OAuth token file projected'; then
+  ok "mounted account OAuth token file projected into the agent home"
+else
+  bad "boot did not project the mounted account OAuth token file"
+  docker logs "$cname_antigravity_token" >&2 || true
+fi
+
+# The gate must pass on the token file ALONE — no GEMINI_API_KEY in this fixture.
+if wait_log "$cname_antigravity_token" 'harness antigravity: ok'; then
+  ok "antigravity gate passes on an account OAuth token file alone (experimental subscription tier)"
+else
+  bad "antigravity subscription-tier gate did not report ok"
+  docker logs "$cname_antigravity_token" >&2 || true
+fi
+
+_agy_token=/home/agent/.gemini/antigravity-cli/antigravity-oauth-token
+_agy_token_perm="$(docker exec "$cname_antigravity_token" stat -c '%a' "$_agy_token" 2>/dev/null || true)"
+_agy_token_owner="$(docker exec "$cname_antigravity_token" stat -c '%U' "$_agy_token" 2>/dev/null || true)"
+if docker exec "$cname_antigravity_token" grep -q 'fake-boot-seam-antigravity-oauth-token' "$_agy_token" 2>/dev/null \
+  && [ "$_agy_token_perm" = "600" ] && [ "$_agy_token_owner" = "agent" ]; then
+  ok "token file at ~/.gemini/antigravity-cli/antigravity-oauth-token (0600, agent:agent)"
+else
+  bad "token file missing or wrong mode/owner (mode='${_agy_token_perm}', owner='${_agy_token_owner}')"
+  docker exec "$cname_antigravity_token" ls -la /home/agent/.gemini/antigravity-cli >&2 || true
+fi
+
+_agy_token_real="$(docker exec "$cname_antigravity_token" readlink -f "$_agy_token" 2>/dev/null || true)"
+case "$_agy_token_real" in
+  /home/agent/workspaces/*)
+    bad "token file resolves onto the shared workspaces volume ($_agy_token_real)"
+    ;;
+  "") bad "cannot resolve the projected token file path" ;;
+  *) ok "token file lives in the agent home, not on the shared workspaces volume" ;;
+esac
+
+# No modelProvider: the subscription credential must not be overridden by, or
+# mixed with, the API-key tier.
+_agy_token_mp="$(docker exec "$cname_antigravity_token" jq -r '.modelProvider // "<absent>"' /home/agent/.gemini/antigravity-cli/settings.json 2>/dev/null || printf '<no-settings>\n')"
+if [ "$_agy_token_mp" = "<absent>" ] || [ "$_agy_token_mp" = "<no-settings>" ]; then
+  ok "subscription tier: modelProvider absent from ~/.gemini/antigravity-cli/settings.json"
+else
+  bad "subscription tier wrote modelProvider='${_agy_token_mp}' (the API key must not override the token)"
+  docker exec "$cname_antigravity_token" cat /home/agent/.gemini/antigravity-cli/settings.json >&2 || true
+fi
+
+if log_has "$cname_antigravity_token" 'fake-boot-seam-antigravity-oauth-token'; then
+  bad "account OAuth token value leaked into the boot log"
+else
+  ok "account OAuth token value never appears in container logs"
+fi
+
+echo "==> Happy path — subscription token wins over an ambient GEMINI_API_KEY"
+cname_antigravity_token_key="multica-boot-seam-antigravity-token-key-$$"
+docker run -d --name "$cname_antigravity_token_key" \
+  --env-file "$FIX/happy-antigravity-token-key.env" \
+  -v "$STUB:/usr/local/bin/multica:ro" \
+  -v "$SECRETS/antigravity:/run/secrets/antigravity:ro" \
+  "$IMAGE" >/dev/null
+assert_ready_container "$cname_antigravity_token_key" "happy/antigravity-token+key Ready"
+
+_agy_key_mp="$(docker exec "$cname_antigravity_token_key" jq -r '.modelProvider // "<absent>"' /home/agent/.gemini/antigravity-cli/settings.json 2>/dev/null || printf '<no-settings>\n')"
+if [ "$_agy_key_mp" = "<absent>" ] || [ "$_agy_key_mp" = "<no-settings>" ]; then
+  ok "token present + GEMINI_API_KEY present → modelProvider still absent (no silent tier override)"
+else
+  bad "ambient GEMINI_API_KEY wrote modelProvider='${_agy_key_mp}' despite an account OAuth token file"
+  docker exec "$cname_antigravity_token_key" cat /home/agent/.gemini/antigravity-cli/settings.json >&2 || true
+fi
+
+if log_has "$cname_antigravity_token_key" 'fake-boot-seam-antigravity-oauth-token' \
+  || ! log_has "$cname_antigravity_token_key" 'OAuth token file present'; then
+  bad "token+key boot leaked the token or did not state that the token wins"
+  docker logs "$cname_antigravity_token_key" >&2 || true
+else
+  ok "token+key boot states the token wins and never logs the token value"
 fi
 
 echo "==> Harness PATH mask — unselected harnesses leave the daemon/task PATH"
