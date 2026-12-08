@@ -31,14 +31,16 @@ to notice and how to check by hand.
 | `ARG CLAUDE_CODE_VERSION` | `downloads.claude.ai/claude-code-releases/latest` | `custom.claude-code-releases` | semver |
 | `ARG CURSOR_AGENT_VERSION` | version embedded in `https://cursor.com/install` | `custom.cursor-agent-lab` | loose |
 | `ARG AWS_CLI_VERSION` | first version heading of `aws/aws-cli` `CHANGELOG.rst` | `custom.aws-cli-changelog` | semver |
+| `ARG ANTIGRAVITY_VERSION` | `google-antigravity/antigravity-cli` GitHub releases | `github-releases` | semver |
 | `FROM debian:bookworm-slim@sha256:…` | Docker Hub `debian` tag digest | built-in `dockerfile` manager | digest only |
 | `actions/*`, `docker/*`, `googleapis/release-please-action` | action tags | built-in `github-actions` manager | github-actions |
 | `FuelLabs/github-actions/…@<sha>` (`.github/workflows/docker-publish.yml`) | `FuelLabs/github-actions` `master` branch tip | `git-refs` (custom manager) | branch digest |
 
-`CODEX_VERSION` and the `*_PACKAGE_SHA256_*` checksum `ARG`s are **not** tracked — see
-"Pins that still need a manual check".
+`CODEX_VERSION` and the `*_PACKAGE_SHA256_*` checksum `ARG`s (`CURSOR_AGENT_…`,
+`CODEX_…`, `ANTIGRAVITY_…`) are **not** tracked — see "Pins that still need a manual
+check".
 
-Two tag-format details are load-bearing, because the Dockerfile builds its download
+Three tag-format details are load-bearing, because the Dockerfile builds its download
 URLs from the raw `ARG` values:
 
 - `ASDF_VERSION` keeps upstream's `v` prefix, so its manager uses no
@@ -47,6 +49,9 @@ URLs from the raw `ARG` values:
 - `MULTICA_VERSION`, `GH_VERSION` and `AWS_SSO_VERSION` hold bare `X.Y.Z`, so their
   managers strip the tag's `v` with `extractVersionTemplate` and the Dockerfile re-adds
   it (`…/download/v${GH_VERSION}/…`).
+- `ANTIGRAVITY_VERSION` holds bare `X.Y.Z` too, but upstream's tags are **also** bare
+  (no `v` prefix at all), so its manager uses no `extractVersionTemplate` and plain
+  `semver` versioning — stripping a `v` that is not there would never match.
 
 ## Base image: why the `FROM` line is digest-pinned
 
@@ -119,6 +124,7 @@ Caveats:
 | --- | --- |
 | `CODEX_VERSION` + `CODEX_PACKAGE_SHA256_LINUX_*` | GitHub-hosted (`openai/codex`, tags `rust-vX.Y.Z`), but the build fails closed when the checksum does not match, so a version bump and its paired hashes must land in the same commit. Tracking it would produce red PRs until the hashes are recomputed by hand. |
 | `CURSOR_AGENT_PACKAGE_SHA256_LINUX_*` | Same pairing rule: a `CURSOR_AGENT_VERSION` bump PR fails the build until both hashes are recomputed and pushed to the Renovate branch (recipe: README "Checksum verification and version bumps"). The red CI is the reminder, not a defect. |
+| `ANTIGRAVITY_PACKAGE_SHA256_LINUX_*` | The version itself **is** tracked (`ARG ANTIGRAVITY_VERSION` → `google-antigravity/antigravity-cli`), but `ANTIGRAVITY_VERSION` and both hashes must land in one commit: `google-antigravity/antigravity-cli` publishes no checksum file, so a version-only bump PR goes red on `SHA-256 mismatch` until the hashes are recomputed (recipe: README "Checksum verification and version bumps"). Same shape as the cursor-agent pin. |
 
 Check the Codex pin by hand when touching the `Dockerfile`: see its comment block for
 how the value and hashes are consumed, and the `openai/codex` release assets for the
@@ -139,6 +145,10 @@ curl -fsSL https://cursor.com/install | grep -o 'downloads\.cursor\.com/lab/[^/]
 
 # AWS CLI v2 — expected: newest version as the first release heading
 curl -fsSL https://raw.githubusercontent.com/aws/aws-cli/v2/CHANGELOG.rst | grep -m1 -E '^[0-9]+\.[0-9]+\.[0-9]+$'
+
+# Antigravity CLI — expected: the newest release tag URL, bare `X.Y.Z` with no `v`
+curl -fsSL -o /dev/null -w '%{url_effective}\n' -L \
+  https://github.com/google-antigravity/antigravity-cli/releases/latest
 
 # FuelLabs/github-actions — expected: the master tip commit that the workflow pin should carry
 git ls-remote https://github.com/FuelLabs/github-actions refs/heads/master

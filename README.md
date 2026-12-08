@@ -443,13 +443,14 @@ Bumping a pinned version:
   done
   ```
 
-- **`CLAUDE_CODE_VERSION` / `CODEX_VERSION`** — same rule: the paired hash
-  `ARG` moves with the version.
+- **`CLAUDE_CODE_VERSION` / `CODEX_VERSION` / `ANTIGRAVITY_VERSION`** — same rule:
+  the paired hash `ARG` moves with the version.
 
 A version bump that does not carry its paired hash therefore **fails the
 build**, which is the intent: `boot-seam.yml` rejects the PR before review
-instead of building against an unverified artifact. Recomputing the cursor-agent
-hashes is a manual step today (Cursor publishes no version or checksum feed);
+instead of building against an unverified artifact. Recomputing the cursor-agent and
+Antigravity hashes is a manual step today (Cursor publishes no version or checksum
+feed; Antigravity publishes release tags but no checksum file);
 automating that re-pin on a bump PR is a companion follow-up, not part of this
 build-step change.
 
