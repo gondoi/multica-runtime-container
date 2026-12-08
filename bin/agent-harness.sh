@@ -13,6 +13,7 @@
 #   cursor   cursor-agent   CURSOR_API_KEY
 #   claude   claude         ANTHROPIC_API_KEY | CLAUDE_CODE_OAUTH_TOKEN | ANTHROPIC_AUTH_TOKEN
 #   codex    codex          OPENAI_API_KEY (→ $CODEX_HOME/auth.json) | a pre-provisioned auth.json
+#   antigravity  agy        GEMINI_API_KEY (→ "modelProvider": "gemini" in settings.json)
 #
 # Selection: MULTICA_AGENT_CLI — comma and/or space separated, default `cursor`
 # (previous behaviour, so existing deployments keep their exact boot contract).
@@ -20,6 +21,7 @@
 #   MULTICA_AGENT_CLI=cursor                  # Cursor only (default)
 #   MULTICA_AGENT_CLI=claude                  # Claude Code only
 #   MULTICA_AGENT_CLI=codex                   # OpenAI Codex only
+#   MULTICA_AGENT_CLI=antigravity             # Google Antigravity only
 #   MULTICA_AGENT_CLI=cursor,claude,codex     # all three must be usable
 #
 # Every selected harness is a HARD boot gate: missing binary or missing
@@ -27,9 +29,9 @@
 # Harnesses *not* selected are ignored by the gate, and after the gate passes
 # their binaries are *masked* out of the PATH the daemon (and every task it
 # spawns) inherits — see "Masking unselected harnesses from PATH" below. The
-# image ships cursor-agent, claude and codex unconditionally, so masking is what
-# keeps a Cursor-only deployment from advertising a Claude or Codex harness it
-# never configured.
+# image ships cursor-agent, claude, codex and agy unconditionally, so masking is
+# what keeps a Cursor-only deployment from advertising a Claude, Codex or
+# Antigravity harness it never configured.
 #
 # Note: MULTICA_AGENT_CLI is this container's provision/gate selector, not the
 # daemon's per-run harness switch — the harness for a given run comes from the
@@ -44,11 +46,11 @@
 harness_log() { printf '%s\n' "$*" >&2; }
 
 # Known harness names, one per line.
-harness_known() { printf '%s\n' cursor claude codex; }
+harness_known() { printf '%s\n' cursor claude codex antigravity; }
 
 harness_is_known() {
   case "${1:-}" in
-    cursor|claude|codex) return 0 ;;
+    cursor|claude|codex|antigravity) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -59,18 +61,20 @@ harness_bin_name() {
     cursor) printf 'cursor-agent\n' ;;
     claude) printf 'claude\n' ;;
     codex) printf 'codex\n' ;;
+    antigravity) printf 'agy\n' ;;
     *) return 1 ;;
   esac
 }
 
 # Binary the daemon will spawn for a harness, honouring the daemon's own path
-# overrides (MULTICA_CURSOR_PATH / MULTICA_CLAUDE_PATH / MULTICA_CODEX_PATH)
-# when the operator set them explicitly.
+# overrides (MULTICA_CURSOR_PATH / MULTICA_CLAUDE_PATH / MULTICA_CODEX_PATH /
+# MULTICA_ANTIGRAVITY_PATH) when the operator set them explicitly.
 harness_bin_path() {
   case "${1:-}" in
     cursor) printf '%s\n' "${MULTICA_CURSOR_PATH:-$(harness_bin_name cursor)}" ;;
     claude) printf '%s\n' "${MULTICA_CLAUDE_PATH:-$(harness_bin_name claude)}" ;;
     codex) printf '%s\n' "${MULTICA_CODEX_PATH:-$(harness_bin_name codex)}" ;;
+    antigravity) printf '%s\n' "${MULTICA_ANTIGRAVITY_PATH:-$(harness_bin_name antigravity)}" ;;
     *) return 1 ;;
   esac
 }
@@ -81,6 +85,7 @@ harness_cred_vars() {
     cursor) printf 'CURSOR_API_KEY\n' ;;
     claude) printf 'ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_AUTH_TOKEN\n' ;;
     codex) printf 'OPENAI_API_KEY (or a pre-provisioned $CODEX_HOME/auth.json)\n' ;;
+    antigravity) printf 'GEMINI_API_KEY\n' ;;
     *) return 1 ;;
   esac
 }
@@ -91,6 +96,26 @@ harness_cred_vars() {
 # image: the daemon sets it per task.
 harness_codex_home() { printf '%s\n' "${CODEX_HOME:-$HOME/.codex}"; }
 harness_codex_auth_json() { printf '%s\n' "$(harness_codex_home)/auth.json"; }
+
+# Antigravity's settings directory. `agy` reads
+# ~/.gemini/antigravity-cli/settings.json (the image pre-creates the directory
+# and owns it as the agent user).
+harness_antigravity_settings_dir() { printf '%s\n' "$HOME/.gemini/antigravity-cli"; }
+harness_antigravity_settings_json() { printf '%s\n' "$(harness_antigravity_settings_dir)/settings.json"; }
+
+# Where a pre-provisioned Antigravity account sign-in (OAuth token file) is
+# looked for. That credential tier ships separately; this predicate only has to
+# notice one so the API-key bootstrap below never writes `modelProvider` on a
+# subscription deployment (a stray GEMINI_API_KEY must not override it).
+harness_antigravity_oauth_token_path() {
+  printf '%s\n' "$(harness_antigravity_settings_dir)/antigravity-oauth-token";
+}
+harness_antigravity_oauth_token_mounted() {
+  local p
+  p="$(harness_antigravity_oauth_token_path)"
+  [ -s "$p" ] && return 0
+  [ -s "${ANTIGRAVITY_OAUTH_TOKEN_FILE:-/run/secrets/antigravity/antigravity-oauth-token}" ]
+}
 
 # Are credentials present in the environment? Secret file mounts are already
 # lifted into env by materialize-secrets.sh before this runs, so env-only checks
@@ -113,6 +138,7 @@ harness_creds_ok() {
       fi
       [ -s "$(harness_codex_auth_json)" ]
       ;;
+    antigravity) [ -n "${GEMINI_API_KEY:-}" ] ;;
     *) return 1 ;;
   esac
 }
@@ -122,6 +148,7 @@ harness_install_hint() {
   case "${1:-}" in
     claude) printf 'INSTALL_CLAUDE_CLI=true' ;;
     codex) printf 'INSTALL_CODEX_CLI=true' ;;
+    antigravity) printf 'INSTALL_ANTIGRAVITY_CLI=true' ;;
     cursor) printf 'the default image (cursor-agent ships unconditionally)' ;;
     *) return 1 ;;
   esac
@@ -180,6 +207,64 @@ harness_codex_provision_auth() {
   return 0
 }
 
+# Antigravity's Gemini API-key tier needs TWO things: GEMINI_API_KEY in the
+# environment AND `"modelProvider": "gemini"` in
+# ~/.gemini/antigravity-cli/settings.json. Neither alone works (the CLI
+# documents that the env var alone has no effect, and it hard-errors when
+# modelProvider is set without the key). So write the setting at boot — but
+# only when the key is present:
+#   - an operator-provided modelProvider is never overwritten;
+#   - every other key already in settings.json is preserved;
+#   - when an account-sign-in (OAuth token) credential is provisioned the
+#     setting is NOT written, so an ambient key cannot silently override the
+#     subscription credential.
+harness_antigravity_provision_settings() {
+  local dir file tmp
+  [ -n "${GEMINI_API_KEY:-}" ] || return 0
+  if harness_antigravity_oauth_token_mounted; then
+    harness_log "antigravity: OAuth token file present — leaving settings.json alone (subscription credential wins over GEMINI_API_KEY)"
+    return 0
+  fi
+  dir="$(harness_antigravity_settings_dir)"
+  file="$(harness_antigravity_settings_json)"
+  if ! mkdir -p "$dir" 2>/dev/null; then
+    harness_log "FATAL: antigravity: cannot create settings directory '$dir'"
+    return 1
+  fi
+  if [ -f "$file" ]; then
+    if ! jq -e . "$file" >/dev/null 2>&1; then
+      harness_log "FATAL: antigravity: $file is not valid JSON — refusing to rewrite it (set modelProvider: \"gemini\" yourself or move the file aside)"
+      return 1
+    fi
+    if [ "$(jq -r '.modelProvider // empty' "$file" 2>/dev/null)" = "gemini" ]; then
+      harness_log "antigravity: $file already sets modelProvider=gemini"
+      return 0
+    fi
+    if [ -n "$(jq -r '.modelProvider // empty' "$file" 2>/dev/null)" ]; then
+      harness_log "antigravity: keeping the operator-provided modelProvider in $file (not overwriting with gemini)"
+      return 0
+    fi
+    tmp="$file.tmp.$$"
+    if ! jq '.modelProvider = "gemini"' "$file" >"$tmp" 2>/dev/null; then
+      rm -f "$tmp"
+      harness_log "FATAL: antigravity: could not add modelProvider to $file"
+      return 1
+    fi
+    mv -f "$tmp" "$file"
+  else
+    tmp="$file.tmp.$$"
+    if ! printf '{\n  "modelProvider": "gemini"\n}\n' >"$tmp"; then
+      rm -f "$tmp"
+      harness_log "FATAL: antigravity: cannot write $file"
+      return 1
+    fi
+    mv -f "$tmp" "$file"
+  fi
+  chmod 600 "$file" 2>/dev/null || true
+  harness_log "antigravity: GEMINI_API_KEY present → modelProvider=gemini in $file"
+  return 0
+}
+
 # Export the env the daemon needs to spawn the selected harness(es):
 #   - MULTICA_<CLI>_PATH pinned to the resolved absolute path (daemon-spawned
 #     children get the same binary the gate proved)
@@ -187,6 +272,9 @@ harness_codex_provision_auth() {
 #     and the non-root runtime user cannot self-update that path anyway; an
 #     attempted update would drift from the pin or fail mid-run.
 #   - codex: no env var — its credential is the projected $CODEX_HOME/auth.json.
+#   - antigravity: MULTICA_ANTIGRAVITY_PATH pinned to the resolved `agy` when the
+#     operator did not set it, plus the modelProvider bootstrap for the Gemini
+#     API-key tier (see harness_antigravity_provision_settings).
 # Returns non-zero when a selected harness's credential could not be provisioned
 # (fail closed: the daemon would otherwise start a task that cannot authenticate).
 harness_export_env() {
@@ -209,6 +297,14 @@ harness_export_env() {
           export MULTICA_CODEX_PATH
         fi
         harness_codex_provision_auth || return 1
+        ;;
+      antigravity)
+        path="$(harness_bin_path antigravity)"
+        if [ -z "${MULTICA_ANTIGRAVITY_PATH:-}" ]; then
+          MULTICA_ANTIGRAVITY_PATH="$(command -v "$path" 2>/dev/null || printf '%s' "$path")"
+          export MULTICA_ANTIGRAVITY_PATH
+        fi
+        harness_antigravity_provision_settings || return 1
         ;;
     esac
   done

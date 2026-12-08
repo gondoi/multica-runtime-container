@@ -12,6 +12,9 @@
 #     credential, binary usable as the non-root user, env reaching the daemon)
 #   - OpenAI Codex harness: env key projected into $CODEX_HOME/auth.json (0600),
 #     a Secret-mounted auth.json projected instead, and its Linux sandbox usable
+#   - Google Antigravity harness: `agy` runs as the non-root user, the Gemini
+#     API-key tier bootstraps modelProvider=gemini in settings.json, and the key
+#     reaches the daemon env without ever appearing in the logs
 #   - Harness PATH mask: harnesses MULTICA_AGENT_CLI did not select are
 #     unresolvable in the daemon/task PATH (BOX-112)
 #   - login workspace_id clobber → re-pin from Secret / MULTICA_WORKSPACE slug
@@ -47,6 +50,7 @@ cname_lvl=""
 cname_claude=""
 cname_codex=""
 cname_codexproj=""
+cname_antigravity=""
 cname_machine=""
 cname_nolog=""
 cname_wedged=""
@@ -69,6 +73,7 @@ cleanup() {
   [ -n "$cname_claude" ] && docker rm -f "$cname_claude" >/dev/null 2>&1 || true
   [ -n "$cname_codex" ] && docker rm -f "$cname_codex" >/dev/null 2>&1 || true
   [ -n "$cname_codexproj" ] && docker rm -f "$cname_codexproj" >/dev/null 2>&1 || true
+  [ -n "$cname_antigravity" ] && docker rm -f "$cname_antigravity" >/dev/null 2>&1 || true
   [ -n "$cname_nolog" ] && docker rm -f "$cname_nolog" >/dev/null 2>&1 || true
   [ -n "$cname_wedged" ] && docker rm -f "$cname_wedged" >/dev/null 2>&1 || true
   [ -n "$cname_awsnopin" ] && docker rm -f "$cname_awsnopin" >/dev/null 2>&1 || true
@@ -212,6 +217,16 @@ run_crash no-multica "$FIX/crash-no-multica.env"
 run_crash no-cursor "$FIX/crash-no-cursor.env"
 run_crash no-claude-auth "$FIX/crash-no-claude-auth.env"
 run_crash no-codex-auth "$FIX/crash-no-codex-auth.env"
+run_crash no-antigravity-auth "$FIX/crash-no-antigravity-auth.env"
+# The crash message must name the missing credential, not just exit non-zero.
+if grep -q 'antigravity harness auth required' "/tmp/multica-boot-crash.no-antigravity-auth.out" \
+  && grep -q 'GEMINI_API_KEY' "/tmp/multica-boot-crash.no-antigravity-auth.out"; then
+  ok "crash/no-antigravity-auth names the missing credential (GEMINI_API_KEY)"
+else
+  bad "antigravity crash output does not name GEMINI_API_KEY"
+  sed -n '1,40p' /tmp/multica-boot-crash.no-antigravity-auth.out >&2 || true
+fi
+run_crash no-antigravity-auth "$FIX/crash-no-antigravity-auth.env"
 run_crash unknown-harness "$FIX/crash-unknown-harness.env"
 run_crash no-git "$FIX/crash-no-git.env"
 run_crash bad-log-level "$FIX/crash-bad-log-level.env"
@@ -652,16 +667,86 @@ else
   docker logs "$cname_codexproj" >&2 || true
 fi
 
+echo "==> Happy path — Google Antigravity harness (GEMINI_API_KEY + modelProvider bootstrap)"
+cname_antigravity="multica-boot-seam-antigravity-$$"
+docker run -d --name "$cname_antigravity" \
+  --env-file "$FIX/happy-antigravity.env" \
+  -v "$STUB:/usr/local/bin/multica:ro" \
+  "$IMAGE" >/dev/null
+assert_ready_container "$cname_antigravity" "happy/antigravity Ready"
+
+# The pinned binary must actually execute as the non-root agent user on this
+# base image (glibc/libresolv deps), not only as root during the build.
+if agy_ver="$(docker exec "$cname_antigravity" agy --version 2>&1)"; then
+  ok "agy CLI runs as non-root agent user ($(printf '%s' "$agy_ver" | tail -1))"
+else
+  bad "agy CLI failed to run in the container: $agy_ver"
+fi
+
+if wait_log "$cname_antigravity" 'harness antigravity: ok'; then
+  ok "antigravity harness gate passed"
+else
+  bad "antigravity harness gate did not report ok"
+  docker logs "$cname_antigravity" >&2 || true
+fi
+
+if wait_log "$cname_antigravity" 'agent harnesses: antigravity'; then
+  ok "antigravity-only boot needs no Cursor/Anthropic/OpenAI credential"
+else
+  bad "boot did not report the antigravity-only harness selection"
+  docker logs "$cname_antigravity" >&2 || true
+fi
+
+# The Gemini API-key tier needs modelProvider=gemini in settings.json: the CLI
+# documents that GEMINI_API_KEY alone has no effect. Written at boot, 0600, and
+# it must not contain the key itself.
+agy_settings_perm="$(docker exec "$cname_antigravity" stat -c '%a' /home/agent/.gemini/antigravity-cli/settings.json 2>/dev/null || true)"
+agy_model_provider="$(docker exec "$cname_antigravity" jq -r '.modelProvider // empty' /home/agent/.gemini/antigravity-cli/settings.json 2>/dev/null || true)"
+if [ "$agy_model_provider" = "gemini" ] && [ "$agy_settings_perm" = "600" ] \
+  && ! docker exec "$cname_antigravity" grep -q 'gemini-boot_seam_fixture' /home/agent/.gemini/antigravity-cli/settings.json; then
+  ok "boot wrote modelProvider=gemini into ~/.gemini/antigravity-cli/settings.json (0600, key not stored)"
+else
+  bad "antigravity settings.json missing/wrong (modelProvider='${agy_model_provider}', mode='${agy_settings_perm}')"
+  docker exec "$cname_antigravity" ls -la /home/agent/.gemini/antigravity-cli >&2 || true
+  docker logs "$cname_antigravity" >&2 || true
+fi
+
+# The settings directory must be writable by the runtime user (both credential
+# tiers write there), so it is created in the image owned by agent.
+if docker exec "$cname_antigravity" test -w /home/agent/.gemini/antigravity-cli \
+  && [ "$(docker exec "$cname_antigravity" stat -c '%U' /home/agent/.gemini/antigravity-cli 2>/dev/null || true)" = "agent" ]; then
+  ok "/home/agent/.gemini/antigravity-cli exists and is owned/writable by the agent user"
+else
+  bad "/home/agent/.gemini/antigravity-cli is not owned by the agent user"
+  docker exec "$cname_antigravity" ls -ld /home/agent/.gemini /home/agent/.gemini/antigravity-cli >&2 || true
+fi
+
+agy_daemon_pid="$(docker exec "$cname_antigravity" pgrep -f 'sleep infinity' 2>/dev/null | head -1 || true)"
+if [ -n "$agy_daemon_pid" ] \
+  && docker exec "$cname_antigravity" bash -c "tr '\\0' '\\n' < /proc/${agy_daemon_pid}/environ | grep -qx 'MULTICA_ANTIGRAVITY_PATH=/usr/local/bin/agy'" \
+  && docker exec "$cname_antigravity" bash -c "tr '\\0' '\\n' < /proc/${agy_daemon_pid}/environ | grep -qx 'GEMINI_API_KEY=gemini-boot_seam_fixture'"; then
+  ok "daemon env pins MULTICA_ANTIGRAVITY_PATH and carries GEMINI_API_KEY"
+else
+  bad "daemon environment is missing the antigravity path/key"
+fi
+
+if log_has "$cname_antigravity" 'gemini-boot_seam_fixture'; then
+  bad "antigravity credential leaked into the boot log"
+else
+  ok "antigravity credential never appears in container logs"
+fi
+
 echo "==> Harness PATH mask — unselected harnesses leave the daemon/task PATH"
-# BOX-112: the image ships cursor-agent *and* claude, so a deployment that
-# selected only one must not find the other on the PATH the daemon (and every
-# task it spawns) inherits. Asserted against the daemon env: `docker exec`
-# shells inherit the image env, where both binaries stay installed.
+# BOX-112: the image ships cursor-agent, claude, codex and agy, so a deployment
+# that selected only one must not find the others on the PATH the daemon (and
+# every task it spawns) inherits. Asserted against the daemon env: `docker exec`
+# shells inherit the image env, where every binary stays installed.
 proj_daemon_path="$(daemon_env_path "$cname_proj" || true)"
 if [ -n "$proj_daemon_path" ] && daemon_has_bin "$cname_proj" cursor-agent \
   && ! daemon_has_bin "$cname_proj" claude \
-  && ! daemon_has_bin "$cname_proj" codex; then
-  ok "cursor-only daemon PATH: cursor-agent resolvable, claude + codex masked"
+  && ! daemon_has_bin "$cname_proj" codex \
+  && ! daemon_has_bin "$cname_proj" agy; then
+  ok "cursor-only daemon PATH: cursor-agent resolvable, claude + codex + agy masked"
 else
   bad "cursor-only daemon PATH still exposes claude/codex (PATH='${proj_daemon_path}')"
 fi
@@ -681,10 +766,11 @@ claude_daemon_path="$(daemon_env_path "$cname_claude" || true)"
 if [ -n "$claude_daemon_path" ] && daemon_has_bin "$cname_claude" claude \
   && ! daemon_has_bin "$cname_claude" cursor-agent \
   && ! daemon_has_bin "$cname_claude" agent \
-  && ! daemon_has_bin "$cname_claude" codex; then
-  ok "claude-only daemon PATH: claude resolvable, cursor-agent + 'agent' alias + codex masked"
+  && ! daemon_has_bin "$cname_claude" codex \
+  && ! daemon_has_bin "$cname_claude" agy; then
+  ok "claude-only daemon PATH: claude resolvable, cursor-agent + 'agent' alias + codex + agy masked"
 else
-  bad "claude-only daemon PATH still exposes cursor-agent/agent/codex (PATH='${claude_daemon_path}')"
+  bad "claude-only daemon PATH still exposes cursor-agent/agent/codex/agy (PATH='${claude_daemon_path}')"
 fi
 if [ -n "$claude_daemon_path" ] \
   && docker exec "$cname_claude" bash -c "PATH='${claude_daemon_path}'; export PATH; claude --version" >/dev/null 2>&1; then
@@ -715,8 +801,9 @@ both_daemon_path="$(daemon_env_path "$cname_both" || true)"
 if [ -n "$both_daemon_path" ] && daemon_has_bin "$cname_both" cursor-agent \
   && daemon_has_bin "$cname_both" claude \
   && daemon_has_bin "$cname_both" codex \
+  && daemon_has_bin "$cname_both" agy \
   && ! printf '%s' "$both_daemon_path" | grep -q 'multica-harness-mask'; then
-  ok "cursor,claude,codex daemon PATH: all resolvable, no mask mirror (mask is a no-op)"
+  ok "cursor,claude,codex,antigravity daemon PATH: all resolvable, no mask mirror (mask is a no-op)"
 else
   bad "all-selected boot masked a selected harness (PATH='${both_daemon_path}')"
 fi

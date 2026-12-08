@@ -127,5 +127,47 @@ else
   ok "script never echoes the passphrase"
 fi
 
+# 10. Antigravity's Gemini API key is lifted from the harness Secret mount, and
+#     an env value wins over the file (same precedence as every other harness).
+AGY_SECRETS="$SECRETS/antigravity"
+mkdir -p "$AGY_SECRETS"
+printf '%s\n' 'gemini-from-file' >"$AGY_SECRETS/GEMINI_API_KEY"
+
+run_gemini() {
+  # run_gemini [ENV=VAL ...] → the GEMINI_API_KEY the script leaves in env.
+  (
+    cd "$WORK"
+    unset GEMINI_API_KEY GEMINI_API_KEY_FILE \
+      MULTICA_HOME MULTICA_HOME_SECRET_DIR
+    env "$@" bash -c '
+      set -uo pipefail
+      # shellcheck disable=SC1090
+      source "$1" >/dev/null 2>/dev/null
+      printf "%s" "${GEMINI_API_KEY:-}"
+    ' _ "$SCRIPT"
+  )
+}
+
+out="$(run_gemini "GEMINI_API_KEY_FILE=$AGY_SECRETS/GEMINI_API_KEY")"
+if [ "$out" = "gemini-from-file" ]; then
+  ok "GEMINI_API_KEY lifted from GEMINI_API_KEY_FILE"
+else
+  bad "gemini key was not lifted from its file: '$out'"
+fi
+
+out="$(run_gemini "GEMINI_API_KEY=gemini-from-env" \
+  "GEMINI_API_KEY_FILE=$AGY_SECRETS/GEMINI_API_KEY")"
+if [ "$out" = "gemini-from-env" ]; then
+  ok "env GEMINI_API_KEY wins over the mounted file"
+else
+  bad "gemini key precedence wrong (env should win): '$out'"
+fi
+
+if grep -q '/run/secrets/antigravity/GEMINI_API_KEY' "$SCRIPT"; then
+  ok "default antigravity key path documented in script"
+else
+  bad "default /run/secrets/antigravity/GEMINI_API_KEY path missing"
+fi
+
 printf '\n%s/%s checks passed\n' "$pass" "$((pass + fail))"
 [ "$fail" = 0 ]

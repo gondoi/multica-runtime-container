@@ -11,7 +11,7 @@ the full boot contract and GitHub auth tier precedence.
 | --- | --- |
 | [`namespace.yaml`](../examples/k8s/namespace.yaml) | `multica-runtime` namespace (deploy-time name — replace it) |
 | [`serviceaccount.yaml`](../examples/k8s/serviceaccount.yaml) | ServiceAccount for the pod — IRSA annotation point for AWS creds |
-| [`secret.example.yaml`](../examples/k8s/secret.example.yaml) | Placeholder Secrets: Multica home, Cursor key, git auth (Claude Code + Codex + AWS optional) |
+| [`secret.example.yaml`](../examples/k8s/secret.example.yaml) | Placeholder Secrets: Multica home, Cursor key, git auth (Claude Code + Codex + Antigravity + AWS optional) |
 | [`pvc.yaml`](../examples/k8s/pvc.yaml) | `multica-runtime-workspaces` PVC — the only durable volume |
 | [`deployment.yaml`](../examples/k8s/deployment.yaml) | Single-replica Deployment wiring the Secrets + PVC together |
 
@@ -61,23 +61,24 @@ running, so checking it alone reports Ready forever.
 The **first** task run against the pod may cold-clone its repo; that is
 expected and is not part of the Ready gate.
 
-### Agent CLI harnesses (Cursor / Claude Code / OpenAI Codex)
+### Agent CLI harnesses (Cursor / Claude Code / OpenAI Codex / Google Antigravity)
 
 `MULTICA_AGENT_CLI` in `deployment.yaml` (default `cursor`) names the harnesses
-the pod provisions and hard-gates: `cursor`, `claude`, `codex`, or any comma
+the pod provisions and hard-gates: `cursor`, `claude`, `codex`, `antigravity`, or
+any comma
 combination. The harness used for a specific run is chosen on the Multica agent
 definition; this only guarantees the CLI is present and authenticated in the
 pod.
 
 Harnesses it does **not** name are masked from the PATH the daemon and its tasks
-inherit (all three CLIs ship in the image). A selected harness is never masked,
+inherit (all four CLIs ship in the image). A selected harness is never masked,
 and the mask is a boot-time PATH rewrite — no image change, so updating the
 `MULTICA_AGENT_CLI` env value and restarting the pod is enough. `kubectl exec`
 shells start from the image env, so check the mask through the daemon:
 
 ```bash
 kubectl -n multica-runtime exec deploy/multica-runtime -- bash -c \
-  'p=$(pgrep -f "multica daemon" | head -1); d=$(tr "\0" "\n" </proc/$p/environ | sed -n "s/^PATH=//p"); for b in claude codex; do PATH=$d command -v $b || echo "$b masked"; done'
+  'p=$(pgrep -f "multica daemon" | head -1); d=$(tr "\0" "\n" </proc/$p/environ | sed -n "s/^PATH=//p"); for b in claude codex agy; do PATH=$d command -v $b || echo "$b masked"; done'
 ```
 
 The `claude` Secret + volume are shipped **commented out** in `deployment.yaml`
@@ -138,6 +139,35 @@ Verify codex from inside the pod:
 kubectl -n multica-runtime exec deploy/multica-runtime -- codex --version
 kubectl -n multica-runtime exec deploy/multica-runtime -- codex login status
 kubectl -n multica-runtime logs deploy/multica-runtime | grep 'harness codex'
+```
+
+#### Google Antigravity
+
+Same pattern. The Gemini API-key tier needs two things: `GEMINI_API_KEY` and
+`"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`. The
+pod writes the setting at boot when the key is present, so the Secret only
+carries the key.
+
+1. Add the `antigravity` Secret from the commented block in
+   `secret.example.yaml` (`multica-runtime-antigravity`, current tier has one key:
+   `GEMINI_API_KEY`).
+2. Uncomment `GEMINI_API_KEY_FILE`, the `antigravity` `volumeMount`, and the
+   `antigravity` volume in `deployment.yaml`.
+3. Set `MULTICA_AGENT_CLI` to `antigravity` (or a combination).
+
+The Secret stays **commented** in the example for the same reason as the
+Claude/Codex ones: a mounted-but-absent Secret (or a missing key in `items`)
+fails the pod mount instead of the boot gate. This is the **API-key** tier,
+billed per token by the Gemini API — not a Gemini subscription. The
+subscription (account sign-in) tier is experimental and not wired here yet.
+
+Verify from inside the pod:
+
+```bash
+kubectl -n multica-runtime exec deploy/multica-runtime -- agy --version
+kubectl -n multica-runtime exec deploy/multica-runtime -- \
+  cat /home/agent/.gemini/antigravity-cli/settings.json   # modelProvider: gemini
+kubectl -n multica-runtime logs deploy/multica-runtime | grep 'harness antigravity'
 ```
 
 ### Switching GitHub auth tiers

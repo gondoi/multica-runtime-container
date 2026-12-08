@@ -2,9 +2,11 @@
 # Unit check: bin/agent-harness.sh harness selection + boot gates + PATH mask
 # (cursor → cursor-agent + CURSOR_API_KEY; claude → claude + an Anthropic
 # credential; codex → codex + OPENAI_API_KEY (projected into
-# $CODEX_HOME/auth.json) or a pre-provisioned auth.json; unselected harnesses →
-# removed from PATH). No Docker, no network, no real binaries: stub executables
-# on a throwaway PATH stand in for cursor-agent/claude/codex.
+# $CODEX_HOME/auth.json) or a pre-provisioned auth.json; antigravity → agy +
+# GEMINI_API_KEY, plus the modelProvider bootstrap in settings.json;
+# unselected harnesses → removed from PATH). No Docker, no network, no real
+# binaries: stub executables on a throwaway PATH stand in for
+# cursor-agent/claude/codex/agy.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -50,6 +52,11 @@ chmod +x "$WORK/codex-stub"
 cp "$WORK/full/claude" "$WORK/full/cursor-agent" "$WORK/all/"
 cp "$WORK/codex-stub" "$WORK/all/codex"
 chmod +x "$WORK/all/codex"
+# Antigravity stand-in (`agy --version` is all the gate needs from the binary).
+printf '#!/bin/sh\necho 1.5.25\n' >"$WORK/agy-stub"
+chmod +x "$WORK/agy-stub"
+cp "$WORK/agy-stub" "$WORK/all/agy"
+chmod +x "$WORK/all/agy"
 
 # Same image layout, but `codex login --with-api-key` fails: the gate must fail
 # closed rather than start a daemon whose credential was never written.
@@ -84,7 +91,24 @@ printf 'rc=%s\n' "$rc"
 printf 'cursor_path=%s\n' "${MULTICA_CURSOR_PATH:-}"
 printf 'claude_path=%s\n' "${MULTICA_CLAUDE_PATH:-}"
 printf 'codex_path=%s\n' "${MULTICA_CODEX_PATH:-}"
+printf 'antigravity_path=%s\n' "${MULTICA_ANTIGRAVITY_PATH:-}"
 printf 'autoupdater=%s\n' "${DISABLE_AUTOUPDATER:-}"
+# Antigravity credential bootstrap: settings.json is expected only for the
+# API-key tier. Report key presence, never the key itself.
+agy_settings="$(harness_antigravity_settings_json)"
+if [ -f "$agy_settings" ]; then
+  printf 'agy_settings=present\n'
+  printf 'agy_settings_perm=%s\n' "$(stat -c '%a' "$agy_settings" 2>/dev/null || printf unknown)"
+  printf 'agy_model_provider=%s\n' "$(jq -r '.modelProvider // "<absent>"' "$agy_settings" 2>/dev/null || printf parse-error)"
+  printf 'agy_other_keys=%s\n' "$(jq -r 'del(.modelProvider) | keys | join(",")' "$agy_settings" 2>/dev/null || printf parse-error)"
+  if [ -n "${GEMINI_API_KEY:-}" ] && grep -qF -- "$GEMINI_API_KEY" "$agy_settings"; then
+    printf 'agy_key_in_settings=yes\n'
+  else
+    printf 'agy_key_in_settings=no\n'
+  fi
+else
+  printf 'agy_settings=absent\n'
+fi
 # Codex credential projection (never the key itself — only its presence/shape).
 auth="$(harness_codex_auth_json)"
 if [ -s "$auth" ]; then
@@ -109,6 +133,7 @@ chmod +x "$WORK/probe-gate.sh"
 HARNESS_VARS=(-u MULTICA_AGENT_CLI -u CURSOR_API_KEY -u ANTHROPIC_API_KEY
   -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_AUTH_TOKEN -u OPENAI_API_KEY
   -u MULTICA_CURSOR_PATH -u MULTICA_CLAUDE_PATH -u MULTICA_CODEX_PATH
+  -u MULTICA_ANTIGRAVITY_PATH -u GEMINI_API_KEY -u ANTIGRAVITY_OAUTH_TOKEN_FILE
   -u DISABLE_AUTOUPDATER -u CODEX_HOME
   -u MULTICA_HARNESS_MASK_DIR)
 
@@ -117,12 +142,20 @@ run_gate() {
   # from a clean harness env regardless of the invoking shell.
   local pathdir="$1"
   local chome="${CASE_CODEX_HOME:-$WORK/codex-home}"
+  local ahome="${CASE_HOME:-$WORK/home}"
   shift
   if [ -z "${CASE_CODEX_HOME:-}" ]; then
     rm -rf "$chome"
     mkdir -p "$chome"
   fi
-  env "${HARNESS_VARS[@]}" PATH="$pathdir:$BASE_PATH" LIB="$LIB" CODEX_HOME="$chome" "$@" \
+  # HOME is redirected so the Antigravity settings bootstrap never touches the
+  # invoking user's ~/.gemini; it is wiped per case unless CASE_HOME pre-seeds it.
+  if [ -z "${CASE_HOME:-}" ]; then
+    rm -rf "$ahome"
+    mkdir -p "$ahome"
+  fi
+  env "${HARNESS_VARS[@]}" PATH="$pathdir:$BASE_PATH" LIB="$LIB" CODEX_HOME="$chome" \
+    HOME="$ahome" "$@" \
     "$WORK/probe-gate.sh" 2>&1
 }
 
@@ -167,6 +200,9 @@ fi
 
 for spec in "claude:claude" "codex:codex" "cursor,claude:cursor,claude" "claude cursor:claude,cursor" \
   "cursor,claude,codex:cursor,claude,codex" "claude codex:claude,codex" \
+  "antigravity:antigravity" "ANTIGRAVITY:antigravity" \
+  "cursor,antigravity:cursor,antigravity" \
+  "claude codex antigravity:claude,codex,antigravity" \
   "CLAUDE:claude" "CODEX:codex" "claude,claude:claude" "codex,codex:codex" \
   "cursor, claude :cursor,claude"; do
   want="${spec##*:}"
@@ -229,6 +265,14 @@ fi
 expect_gate_ok "cursor,claude,codex gate passes with all three credentials" \
   "$WORK/all" MULTICA_AGENT_CLI=cursor,claude,codex \
   CURSOR_API_KEY=cursor_test ANTHROPIC_API_KEY=sk-ant-test OPENAI_API_KEY=sk-codex-test
+
+expect_gate_ok "antigravity gate passes with GEMINI_API_KEY + agy binary" \
+  "$WORK/all" MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test
+
+expect_gate_ok "all four harnesses gate passes with all four credentials" \
+  "$WORK/all" MULTICA_AGENT_CLI=cursor,claude,codex,antigravity \
+  CURSOR_API_KEY=cursor_test ANTHROPIC_API_KEY=sk-ant-test \
+  OPENAI_API_KEY=sk-codex-test GEMINI_API_KEY=gemini-api-key-test
 
 # Regression guard: a Claude-only deployment must not need a Cursor key, and
 # the gate must say which harness it accepted.
@@ -294,6 +338,25 @@ expect_gate_fail "codex credential projection failure fails the gate (fail close
   "codex login --with-api-key" "$WORK/all-bad-login" \
   MULTICA_AGENT_CLI=codex OPENAI_API_KEY=sk-codex-test
 
+expect_gate_fail "missing antigravity credential fails the gate" \
+  "antigravity harness auth required" "$WORK/all" MULTICA_AGENT_CLI=antigravity
+
+expect_gate_fail "missing antigravity credential names GEMINI_API_KEY" \
+  "GEMINI_API_KEY" "$WORK/all" MULTICA_AGENT_CLI=antigravity
+
+expect_gate_fail "cursor/claude/codex credentials do not satisfy the antigravity gate" \
+  "antigravity harness auth required" "$WORK/all" \
+  MULTICA_AGENT_CLI=antigravity CURSOR_API_KEY=cursor_test \
+  ANTHROPIC_API_KEY=sk-ant-test OPENAI_API_KEY=sk-codex-test
+
+expect_gate_fail "missing antigravity binary fails the gate" \
+  "required binary not on PATH: agy" "$WORK/full" \
+  MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test
+
+expect_gate_fail "missing antigravity binary hint names INSTALL_ANTIGRAVITY_CLI" \
+  "build with INSTALL_ANTIGRAVITY_CLI=true" "$WORK/full" \
+  MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test
+
 # ── exported env for the daemon ──────────────────────────────────────────
 out="$(run_gate "$WORK/full" MULTICA_AGENT_CLI=claude ANTHROPIC_API_KEY=sk-ant-test)"
 if printf '%s' "$out" | grep -qx "claude_path=$WORK/full/claude" \
@@ -355,7 +418,85 @@ else
   bad "MULTICA_CODEX_PATH override not honoured: $out"
 fi
 
-if printf '%s' "$out" | grep -qiE 'sk-ant-test|sk-codex-test'; then
+# Antigravity: pin the resolved binary AND bootstrap the API-key tier. The env
+# key alone does nothing — the CLI needs modelProvider=gemini in settings.json.
+out="$(run_gate "$WORK/all" MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test)"
+if grep -qx "antigravity_path=$WORK/all/agy" <<<"$out" \
+  && grep -qx 'agy_settings=present' <<<"$out" \
+  && grep -qx 'agy_settings_perm=600' <<<"$out" \
+  && grep -qx 'agy_model_provider=gemini' <<<"$out" \
+  && grep -qx 'agy_key_in_settings=no' <<<"$out" \
+  && grep -qx 'autoupdater=' <<<"$out"; then
+  ok "antigravity selection pins MULTICA_ANTIGRAVITY_PATH + writes modelProvider=gemini (0600, key not stored)"
+else
+  bad "antigravity selection did not export its path / bootstrap settings.json: $out"
+fi
+
+out="$(run_gate "$WORK/all" MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test \
+  MULTICA_ANTIGRAVITY_PATH="$WORK/all/agy")"
+if grep -qx "antigravity_path=$WORK/all/agy" <<<"$out"; then
+  ok "explicit MULTICA_ANTIGRAVITY_PATH override is honoured"
+else
+  bad "MULTICA_ANTIGRAVITY_PATH override not honoured: $out"
+fi
+
+# An operator-provided modelProvider must never be overwritten (it selects a
+# different provider tier), and unrelated settings keys must survive the write.
+CASE_HOME="$WORK/home-operator-settings"
+mkdir -p "$CASE_HOME/.gemini/antigravity-cli"
+printf '{\n  "modelProvider": "vertex",\n  "theme": "dark"\n}\n' \
+  >"$CASE_HOME/.gemini/antigravity-cli/settings.json"
+out="$(run_gate "$WORK/all" MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test)"
+unset CASE_HOME
+if grep -qx 'agy_model_provider=vertex' <<<"$out" \
+  && grep -q 'keeping the operator-provided modelProvider' <<<"$out"; then
+  ok "operator-provided modelProvider is preserved (not overwritten with gemini)"
+else
+  bad "antigravity overwrote an operator-provided modelProvider: $out"
+fi
+
+CASE_HOME="$WORK/home-existing-settings"
+mkdir -p "$CASE_HOME/.gemini/antigravity-cli"
+printf '{\n  "theme": "dark",\n  "telemetry": false\n}\n' \
+  >"$CASE_HOME/.gemini/antigravity-cli/settings.json"
+out="$(run_gate "$WORK/all" MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test)"
+unset CASE_HOME
+if grep -qx 'agy_model_provider=gemini' <<<"$out" \
+  && grep -qx 'agy_other_keys=telemetry,theme' <<<"$out"; then
+  ok "modelProvider added to an existing settings.json without dropping other keys"
+else
+  bad "antigravity clobbered existing settings.json keys: $out"
+fi
+
+# A provisioned account sign-in (OAuth token file) must suppress the
+# modelProvider write, so an ambient GEMINI_API_KEY cannot silently override the
+# subscription credential.
+CASE_HOME="$WORK/home-oauth-token"
+mkdir -p "$CASE_HOME/.gemini/antigravity-cli"
+printf '{\n  "token": "fake-token-not-real"\n}\n' \
+  >"$CASE_HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+out="$(run_gate "$WORK/all" MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test)"
+unset CASE_HOME
+if grep -qx 'agy_settings=absent' <<<"$out" \
+  && grep -q 'OAuth token file present' <<<"$out"; then
+  ok "OAuth token file present → modelProvider NOT written (subscription tier not overridden by the key)"
+else
+  bad "antigravity wrote modelProvider despite a provisioned OAuth token: $out"
+fi
+
+CASE_HOME="$WORK/home-invalid-settings"
+mkdir -p "$CASE_HOME/.gemini/antigravity-cli"
+printf 'not json at all\n' >"$CASE_HOME/.gemini/antigravity-cli/settings.json"
+out="$(run_gate "$WORK/all" MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test)"
+unset CASE_HOME
+if grep -qx 'rc=1' <<<"$out" \
+  && grep -q 'is not valid JSON' <<<"$out"; then
+  ok "unparseable settings.json fails the gate closed instead of being rewritten"
+else
+  bad "antigravity rewrote an unparseable settings.json: $out"
+fi
+
+if printf '%s' "$out" | grep -qiE 'sk-ant-test|sk-codex-test|gemini-api-key-test'; then
   bad "gate output leaked a credential value"
 else
   ok "gate output never echoes credential values"
@@ -369,9 +510,10 @@ mkdir -p "$WORK/aliased" "$WORK/agent-other" "$WORK/two-a" "$WORK/two-b"
 cp "$WORK/full/claude" "$WORK/aliased/claude"
 cp "$WORK/full/cursor-agent" "$WORK/aliased/cursor-agent"
 cp "$WORK/codex-stub" "$WORK/aliased/codex"
+cp "$WORK/agy-stub" "$WORK/aliased/agy"
 ln -sf "$WORK/aliased/cursor-agent" "$WORK/aliased/agent"
 ln -sf "$WORK/aliased/codex" "$WORK/aliased/codex-linux-sandbox"
-chmod +x "$WORK/aliased/claude" "$WORK/aliased/cursor-agent" "$WORK/aliased/codex"
+chmod +x "$WORK/aliased/claude" "$WORK/aliased/cursor-agent" "$WORK/aliased/codex" "$WORK/aliased/agy"
 # `agent` here is an unrelated tool (different real file) — must stay visible.
 printf '#!/bin/sh\necho unrelated-agent\n' >"$WORK/agent-other/agent"
 cp "$WORK/aliased/claude" "$WORK/agent-other/claude"
@@ -388,7 +530,7 @@ source "$LIB"
 for _ in $(seq 1 "${MASK_RUNS:-1}"); do
   harness_mask_unselected
   printf 'path=%s\n' "$PATH"
-  for b in claude cursor-agent codex codex-linux-sandbox agent; do
+  for b in claude cursor-agent codex codex-linux-sandbox agent agy; do
     if p="$(command -v "$b" 2>/dev/null)"; then
       printf 'bin_%s=%s\n' "$b" "$p"
     else
@@ -434,27 +576,40 @@ if [ "$(masked_bin "$out" cursor-agent)" = "MASKED" ] \
   && [ "$(masked_bin "$out" agent)" = "MASKED" ] \
   && [ "$(masked_bin "$out" codex)" = "MASKED" ] \
   && [ "$(masked_bin "$out" codex-linux-sandbox)" = "MASKED" ] \
+  && [ "$(masked_bin "$out" agy)" = "MASKED" ] \
   && [ -n "$(masked_bin "$out" claude)" ] \
   && [ "$(env -i PATH="$(masked_path "$out")" claude 2>/dev/null)" = "stub-claude" ]; then
-  ok "claude selected → cursor-agent + its 'agent' alias + codex + codex-linux-sandbox masked, claude still runs"
+  ok "claude selected → cursor-agent + its 'agent' alias + codex + codex-linux-sandbox + agy masked, claude still runs"
 else
-  bad "claude selected did not mask cursor-agent/agent/codex aliases or broke claude: $out"
+  bad "claude selected did not mask cursor-agent/agent/codex/agy aliases or broke claude: $out"
 fi
 
 out="$(mask_path "$WORK/all" MULTICA_AGENT_CLI=codex OPENAI_API_KEY=sk-codex-test)"
 if [ "$(masked_bin "$out" claude)" = "MASKED" ] \
   && [ "$(masked_bin "$out" cursor-agent)" = "MASKED" ] \
+  && [ "$(masked_bin "$out" agy)" = "MASKED" ] \
   && [ -n "$(masked_bin "$out" codex)" ] \
   && [ "$(env -i PATH="$(masked_path "$out")" codex 2>/dev/null)" = "stub-codex" ]; then
-  ok "codex selected → claude + cursor-agent masked, codex still runs"
+  ok "codex selected → claude + cursor-agent + agy masked, codex still runs"
 else
-  bad "codex selected did not mask claude/cursor-agent or broke codex: $out"
+  bad "codex selected did not mask claude/cursor-agent/agy or broke codex: $out"
 fi
 
-out="$(mask_path "$WORK/all" MULTICA_AGENT_CLI=cursor,claude,codex)"
+out="$(mask_path "$WORK/all" MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test)"
+if [ "$(masked_bin "$out" claude)" = "MASKED" ] \
+  && [ "$(masked_bin "$out" cursor-agent)" = "MASKED" ] \
+  && [ "$(masked_bin "$out" codex)" = "MASKED" ] \
+  && [ -n "$(masked_bin "$out" agy)" ] \
+  && [ "$(env -i PATH="$(masked_path "$out")" agy 2>/dev/null)" = "1.5.25" ]; then
+  ok "antigravity selected → claude + cursor-agent + codex masked, agy still runs"
+else
+  bad "antigravity selected did not mask the other harnesses or broke agy: $out"
+fi
+
+out="$(mask_path "$WORK/all" MULTICA_AGENT_CLI=cursor,claude,codex,antigravity)"
 if [ "$(masked_path "$out")" = "$WORK/all:$BASE_PATH" ] \
-  && ! printf '%s' "$out" | grep -qE '^bin_(claude|cursor-agent|codex)=MASKED$'; then
-  ok "all three harnesses selected → mask is a no-op (PATH untouched)"
+  && ! grep -qE '^bin_(claude|cursor-agent|codex|agy)=MASKED$' <<<"$out"; then
+  ok "all four harnesses selected → mask is a no-op (PATH untouched)"
 else
   bad "all-selected boot changed PATH: $out"
 fi
