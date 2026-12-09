@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.7.0](https://github.com/gondoi/multica-runtime-container/compare/v0.6.4...v0.7.0) (2026-12-09)
+
+
+### Features
+
+* **antigravity:** mount the account OAuth token file (experimental subscription tier) ([5c537cc](https://github.com/gondoi/multica-runtime-container/commit/5c537ccf4c8d51280ee1e43dba516c173ded89ff))
+* **harness:** add Google Antigravity (agy) harness, Gemini API-key tier ([35f4a0d](https://github.com/gondoi/multica-runtime-container/commit/35f4a0dcc64f0f68ea40a3414ddaff5a0bacfc7e))
+
+
+### Bug Fixes
+
+* **deps:** update dependency aws-cli-v2 to v2.43.4 ([0476496](https://github.com/gondoi/multica-runtime-container/commit/04764965b5595c2727006029a038e568d7dbdee8))
+* **deps:** update dependency aws-cli-v2 to v2.43.4 ([e870214](https://github.com/gondoi/multica-runtime-container/commit/e8702148d0042ca67e4bf7e961efecb9b76d5801))
+* **deps:** update dependency aws-cli-v2 to v2.43.5 ([a1a0bf3](https://github.com/gondoi/multica-runtime-container/commit/a1a0bf30fe1df80cb641fee8015abcbb88cd6551))
+* **deps:** update dependency aws-cli-v2 to v2.43.5 ([95ea557](https://github.com/gondoi/multica-runtime-container/commit/95ea557ad1a4bb07f9fe32040491478075835f90))
+* **deps:** update dependency claude-code-cli to v2.1.339 ([b961c99](https://github.com/gondoi/multica-runtime-container/commit/b961c990544c94f84a76e667d0e5f29ab332353e))
+* **deps:** update dependency claude-code-cli to v2.1.339 ([c1184f4](https://github.com/gondoi/multica-runtime-container/commit/c1184f499dfa10a2051f9e61ca7deac00febd3aa))
+* **deps:** update dependency claude-code-cli to v2.1.340 ([33c872d](https://github.com/gondoi/multica-runtime-container/commit/33c872d1f531a3988b867c6c60ecb3045b0669fb))
+* **deps:** update dependency claude-code-cli to v2.1.340 ([4011a97](https://github.com/gondoi/multica-runtime-container/commit/4011a97300f372b7428bd7f456bf1279d9e84e95))
+* **deps:** update dependency multica-ai/multica to v0.14.2 ([a237a46](https://github.com/gondoi/multica-runtime-container/commit/a237a46fac8f4161c1eb12a5574547c228266ff9))
+* **deps:** update dependency multica-ai/multica to v0.14.2 ([f1467a0](https://github.com/gondoi/multica-runtime-container/commit/f1467a076e61e6ae0e03da47a398ffab3349c317))
+* **deps:** update dependency multica-ai/multica to v0.14.3 ([f9f4ee4](https://github.com/gondoi/multica-runtime-container/commit/f9f4ee4c42838090493b12a9855e566026f4ca21))
+* **deps:** update dependency multica-ai/multica to v0.14.3 ([74c010d](https://github.com/gondoi/multica-runtime-container/commit/74c010d71a2a9d843fd9bb8ff800b64aa79af9a6))
+
 ## [0.6.4](https://github.com/gondoi/multica-runtime-container/compare/v0.6.3...v0.6.4) (2026-12-04)
 
 
