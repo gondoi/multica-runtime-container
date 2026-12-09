@@ -47,7 +47,9 @@ combination. Claude needs one of `ANTHROPIC_API_KEY`,
 `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`; Cursor needs
 `CURSOR_API_KEY`; Codex needs `OPENAI_API_KEY` or a pre-provisioned `auth.json`;
 Antigravity needs `GEMINI_API_KEY` (the boot also adds `modelProvider: gemini` to
-`~/.gemini/antigravity-cli/settings.json`).
+`~/.gemini/antigravity-cli/settings.json`) **or** an account OAuth token file
+(`antigravity-oauth-token`, the experimental subscription tier — copied into
+`~/.gemini/antigravity-cli/` at 0600, and `modelProvider` is then not written).
 Each selected harness must have **both** its binary and a credential or the
 container exits non-zero (CrashLoop) with an actionable message. Full semantics
 and the credential-tier risk note:
@@ -160,6 +162,17 @@ repo root that mirrors the Kubernetes Secret-mount contract using a local
    mkdir -p secrets/antigravity
    printf '%s' "$GEMINI_API_KEY" > secrets/antigravity/GEMINI_API_KEY
    # then run compose with MULTICA_AGENT_CLI=antigravity (or a combination)
+   ```
+
+   The **experimental** subscription tier uses an account sign-in instead. Sign
+   in to `agy` interactively on a machine with a browser, then copy the token
+   file in; the boot copies it to `~/.gemini/antigravity-cli/` (0600) and does
+   not write `modelProvider`:
+
+   ```bash
+   cp ~/.gemini/antigravity-cli/antigravity-oauth-token \
+      secrets/antigravity/antigravity-oauth-token
+   # the mounted path can be moved with ANTIGRAVITY_OAUTH_TOKEN_FILE
    ```
 
    To use the GitHub App tier instead of a PAT, drop `secrets/git/GITHUB_TOKEN`

@@ -3,7 +3,8 @@
 # (cursor → cursor-agent + CURSOR_API_KEY; claude → claude + an Anthropic
 # credential; codex → codex + OPENAI_API_KEY (projected into
 # $CODEX_HOME/auth.json) or a pre-provisioned auth.json; antigravity → agy +
-# GEMINI_API_KEY, plus the modelProvider bootstrap in settings.json;
+# GEMINI_API_KEY (API-key tier) or an account OAuth token file (subscription
+# tier, experimental), plus the modelProvider bootstrap in settings.json;
 # unselected harnesses → removed from PATH). No Docker, no network, no real
 # binaries: stub executables on a throwaway PATH stand in for
 # cursor-agent/claude/codex/agy.
@@ -108,6 +109,18 @@ if [ -f "$agy_settings" ]; then
   fi
 else
   printf 'agy_settings=absent\n'
+fi
+# Antigravity subscription tier: the mounted OAuth token file is projected into
+# $HOME/.gemini/antigravity-cli with mode 0600. Report presence, mode, owning uid
+# and whether it still matches the mounted source — never the token value.
+agy_token="$(harness_antigravity_oauth_token_path)"
+if [ -s "$agy_token" ]; then
+  printf 'agy_token=present\n'
+  printf 'agy_token_perm=%s\n' "$(stat -c '%a' "$agy_token" 2>/dev/null || printf unknown)"
+  printf 'agy_token_uid=%s\n' "$(stat -c '%u' "$agy_token" 2>/dev/null || printf unknown)"
+  printf 'agy_token_matches_source=%s\n' "$(cmp -s "$agy_token" "$(harness_antigravity_oauth_token_source)" && printf yes || printf no)"
+else
+  printf 'agy_token=absent\n'
 fi
 # Codex credential projection (never the key itself — only its presence/shape).
 auth="$(harness_codex_auth_json)"
@@ -269,6 +282,30 @@ expect_gate_ok "cursor,claude,codex gate passes with all three credentials" \
 expect_gate_ok "antigravity gate passes with GEMINI_API_KEY + agy binary" \
   "$WORK/all" MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test
 
+# Subscription tier (experimental): a pre-captured account sign-in satisfies the
+# gate on its own — no GEMINI_API_KEY required.
+CASE_HOME="$WORK/home-oauth-only"
+mkdir -p "$CASE_HOME/.gemini/antigravity-cli"
+printf '{\n  "token": "unit-test-fake-oauth-token"\n}\n' \
+  >"$CASE_HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+expect_gate_ok "antigravity gate passes on an account OAuth token file alone (subscription tier)" \
+  "$WORK/all" MULTICA_AGENT_CLI=antigravity
+unset CASE_HOME
+
+# Same, but through the mounted-token path (the repo's *_FILE convention) with
+# no GEMINI_API_KEY at all: the gate must pass and project the file.
+AGY_MOUNT="$WORK/mounted-antigravity/antigravity-oauth-token"
+mkdir -p "$WORK/mounted-antigravity"
+printf '{\n  "token": "unit-test-fake-mounted-oauth-token"\n}\n' >"$AGY_MOUNT"
+out="$(run_gate "$WORK/all" MULTICA_AGENT_CLI=antigravity \
+  ANTIGRAVITY_OAUTH_TOKEN_FILE="$AGY_MOUNT")"
+if grep -qx 'rc=0' <<<"$out" && grep -qx 'agy_token=present' <<<"$out" \
+  && grep -qx 'agy_settings=absent' <<<"$out"; then
+  ok "mounted OAuth token file alone passes the gate and is projected (no GEMINI_API_KEY)"
+else
+  bad "mounted OAuth token file alone did not pass/project: $out"
+fi
+
 expect_gate_ok "all four harnesses gate passes with all four credentials" \
   "$WORK/all" MULTICA_AGENT_CLI=cursor,claude,codex,antigravity \
   CURSOR_API_KEY=cursor_test ANTHROPIC_API_KEY=sk-ant-test \
@@ -343,6 +380,21 @@ expect_gate_fail "missing antigravity credential fails the gate" \
 
 expect_gate_fail "missing antigravity credential names GEMINI_API_KEY" \
   "GEMINI_API_KEY" "$WORK/all" MULTICA_AGENT_CLI=antigravity
+
+expect_gate_fail "missing antigravity credential names the OAuth token file too" \
+  "antigravity-oauth-token" "$WORK/all" MULTICA_AGENT_CLI=antigravity
+
+# A zero-length file is not a credential: the gate must still fail closed.
+: >"$WORK/empty-antigravity-token"
+expect_gate_fail "an empty token file does not satisfy the antigravity gate" \
+  "antigravity harness auth required" "$WORK/all" MULTICA_AGENT_CLI=antigravity \
+  ANTIGRAVITY_OAUTH_TOKEN_FILE="$WORK/empty-antigravity-token"
+
+# Neither is a directory (what a broken/empty Secret bind-mount can look like).
+mkdir -p "$WORK/dir-antigravity-token/antigravity-oauth-token"
+expect_gate_fail "a directory at the token path does not satisfy the antigravity gate" \
+  "antigravity harness auth required" "$WORK/all" MULTICA_AGENT_CLI=antigravity \
+  ANTIGRAVITY_OAUTH_TOKEN_FILE="$WORK/dir-antigravity-token/antigravity-oauth-token"
 
 expect_gate_fail "cursor/claude/codex credentials do not satisfy the antigravity gate" \
   "antigravity harness auth required" "$WORK/all" \
@@ -471,6 +523,22 @@ fi
 # A provisioned account sign-in (OAuth token file) must suppress the
 # modelProvider write, so an ambient GEMINI_API_KEY cannot silently override the
 # subscription credential.
+# An ambient GEMINI_API_KEY must not override the subscription credential: the
+# token file wins, so modelProvider is NOT written and the token lands 0600,
+# owned by the runtime user, never under the shared workspaces root.
+out="$(run_gate "$WORK/all" MULTICA_AGENT_CLI=antigravity \
+  GEMINI_API_KEY=gemini-api-key-test ANTIGRAVITY_OAUTH_TOKEN_FILE="$AGY_MOUNT")"
+if grep -qx 'rc=0' <<<"$out" && grep -qx 'agy_token=present' <<<"$out" \
+  && grep -qx 'agy_token_perm=600' <<<"$out" \
+  && grep -qx "agy_token_uid=$(id -u)" <<<"$out" \
+  && grep -qx 'agy_token_matches_source=yes' <<<"$out" \
+  && grep -qx 'agy_settings=absent' <<<"$out" \
+  && grep -q 'account OAuth token file projected' <<<"$out"; then
+  ok "mounted token file → \$HOME/.gemini/antigravity-cli (0600, runtime user) and no modelProvider despite GEMINI_API_KEY"
+else
+  bad "mounted token projection / modelProvider suppression wrong: $out"
+fi
+
 CASE_HOME="$WORK/home-oauth-token"
 mkdir -p "$CASE_HOME/.gemini/antigravity-cli"
 printf '{\n  "token": "fake-token-not-real"\n}\n' \
@@ -482,6 +550,21 @@ if grep -qx 'agy_settings=absent' <<<"$out" \
   ok "OAuth token file present → modelProvider NOT written (subscription tier not overridden by the key)"
 else
   bad "antigravity wrote modelProvider despite a provisioned OAuth token: $out"
+fi
+
+CASE_HOME="$WORK/home-oauth-token-stale-settings"
+mkdir -p "$CASE_HOME/.gemini/antigravity-cli"
+printf '{\n  "token": "unit-test-fake-oauth-token"\n}\n' \
+  >"$CASE_HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+printf '{\n  "modelProvider": "gemini"\n}\n' \
+  >"$CASE_HOME/.gemini/antigravity-cli/settings.json"
+out="$(run_gate "$WORK/all" MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test)"
+unset CASE_HOME
+if grep -qx 'rc=0' <<<"$out" && grep -q 'still sets modelProvider' <<<"$out" \
+  && grep -qx 'agy_model_provider=gemini' <<<"$out"; then
+  ok "token present + a modelProvider left by an earlier boot → warned about, file not rewritten"
+else
+  bad "stale modelProvider alongside a token was not reported: $out"
 fi
 
 CASE_HOME="$WORK/home-invalid-settings"
@@ -496,7 +579,7 @@ else
   bad "antigravity rewrote an unparseable settings.json: $out"
 fi
 
-if printf '%s' "$out" | grep -qiE 'sk-ant-test|sk-codex-test|gemini-api-key-test'; then
+if printf '%s' "$out" | grep -qiE 'sk-ant-test|sk-codex-test|gemini-api-key-test|unit-test-fake-oauth-token|unit-test-fake-mounted-oauth-token'; then
   bad "gate output leaked a credential value"
 else
   ok "gate output never echoes credential values"

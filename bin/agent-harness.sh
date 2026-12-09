@@ -14,6 +14,9 @@
 #   claude   claude         ANTHROPIC_API_KEY | CLAUDE_CODE_OAUTH_TOKEN | ANTHROPIC_AUTH_TOKEN
 #   codex    codex          OPENAI_API_KEY (→ $CODEX_HOME/auth.json) | a pre-provisioned auth.json
 #   antigravity  agy        GEMINI_API_KEY (→ "modelProvider": "gemini" in settings.json)
+#                           | an Antigravity account OAuth token file
+#                             (subscription tier; EXPERIMENTAL — see the
+#                             provisioning helpers below)
 #
 # Selection: MULTICA_AGENT_CLI — comma and/or space separated, default `cursor`
 # (previous behaviour, so existing deployments keep their exact boot contract).
@@ -79,13 +82,16 @@ harness_bin_path() {
   esac
 }
 
-# Credential variables accepted for a harness (message text only).
+# Credential variables accepted for a harness (message text only). Antigravity
+# accepts two tiers, so the message has to name both: the Gemini API key
+# (supported path) and a pre-captured account OAuth token file (subscription
+# tier, experimental).
 harness_cred_vars() {
   case "${1:-}" in
     cursor) printf 'CURSOR_API_KEY\n' ;;
     claude) printf 'ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_AUTH_TOKEN\n' ;;
     codex) printf 'OPENAI_API_KEY (or a pre-provisioned $CODEX_HOME/auth.json)\n' ;;
-    antigravity) printf 'GEMINI_API_KEY\n' ;;
+    antigravity) printf 'GEMINI_API_KEY (API-key tier) or an account OAuth token file mounted at /run/secrets/antigravity/antigravity-oauth-token or $ANTIGRAVITY_OAUTH_TOKEN_FILE (subscription tier, experimental)\n' ;;
     *) return 1 ;;
   esac
 }
@@ -103,18 +109,21 @@ harness_codex_auth_json() { printf '%s\n' "$(harness_codex_home)/auth.json"; }
 harness_antigravity_settings_dir() { printf '%s\n' "$HOME/.gemini/antigravity-cli"; }
 harness_antigravity_settings_json() { printf '%s\n' "$(harness_antigravity_settings_dir)/settings.json"; }
 
-# Where a pre-provisioned Antigravity account sign-in (OAuth token file) is
-# looked for. That credential tier ships separately; this predicate only has to
-# notice one so the API-key bootstrap below never writes `modelProvider` on a
-# subscription deployment (a stray GEMINI_API_KEY must not override it).
+# Where `agy` itself reads a pre-captured account sign-in (OAuth token file).
+# $HOME, so it is never the shared ~/workspaces volume.
 harness_antigravity_oauth_token_path() {
   printf '%s\n' "$(harness_antigravity_settings_dir)/antigravity-oauth-token";
 }
+# Where a mounted token file is read from (repo *_FILE convention).
+harness_antigravity_oauth_token_source() {
+  printf '%s\n' "${ANTIGRAVITY_OAUTH_TOKEN_FILE:-/run/secrets/antigravity/antigravity-oauth-token}";
+}
 harness_antigravity_oauth_token_mounted() {
-  local p
+  local p src
   p="$(harness_antigravity_oauth_token_path)"
-  [ -s "$p" ] && return 0
-  [ -s "${ANTIGRAVITY_OAUTH_TOKEN_FILE:-/run/secrets/antigravity/antigravity-oauth-token}" ]
+  [ -f "$p" ] && [ -s "$p" ] && return 0
+  src="$(harness_antigravity_oauth_token_source)"
+  [ -f "$src" ] && [ -s "$src" ]
 }
 
 # Are credentials present in the environment? Secret file mounts are already
@@ -138,7 +147,7 @@ harness_creds_ok() {
       fi
       [ -s "$(harness_codex_auth_json)" ]
       ;;
-    antigravity) [ -n "${GEMINI_API_KEY:-}" ] ;;
+    antigravity) [ -n "${GEMINI_API_KEY:-}" ] || harness_antigravity_oauth_token_mounted ;;
     *) return 1 ;;
   esac
 }
@@ -207,6 +216,55 @@ harness_codex_provision_auth() {
   return 0
 }
 
+# Project a mounted account sign-in (OAuth token file) into the path `agy`
+# resolves itself. The subscription tier is EXPERIMENTAL: upstream
+# google-antigravity/antigravity-cli issues #479 (a fresh process rejecting a
+# token a previous process wrote) and #2098 (a concurrent refresh overwriting
+# the file with {"token":null}) are open at 1.5.25, so the Gemini API-key tier
+# above stays the supported path. The destination is under $HOME (never the
+# shared ~/workspaces PVC), mode 0600, owned by the runtime user; the token
+# value itself is never logged.
+harness_antigravity_provision_token() {
+  local src dest dir tmp
+  src="$(harness_antigravity_oauth_token_source)"
+  dest="$(harness_antigravity_oauth_token_path)"
+  [ -f "$src" ] && [ -s "$src" ] || return 0
+  if [ "$src" = "$dest" ]; then
+    chmod 600 "$dest" 2>/dev/null || true
+    harness_log "antigravity: OAuth token file already in place ($dest, 0600)"
+    return 0
+  fi
+  dir="$(harness_antigravity_settings_dir)"
+  if ! mkdir -p "$dir" 2>/dev/null; then
+    harness_log "FATAL: antigravity: cannot create '$dir' for the mounted OAuth token file"
+    return 1
+  fi
+  tmp="$dest.tmp.$$"
+  # umask 077 so the token is never group/world readable, not even between the
+  # copy and the explicit chmod below.
+  if ! (umask 077 && cp -f "$src" "$tmp") 2>/dev/null; then
+    rm -f "$tmp"
+    harness_log "FATAL: antigravity: cannot copy the mounted OAuth token file into $dest"
+    return 1
+  fi
+  if ! chmod 600 "$tmp" 2>/dev/null; then
+    rm -f "$tmp"
+    harness_log "FATAL: antigravity: cannot set mode 0600 on the OAuth token file for $dest"
+    return 1
+  fi
+  if ! mv -f "$tmp" "$dest"; then
+    rm -f "$tmp"
+    harness_log "FATAL: antigravity: cannot place the OAuth token file at $dest"
+    return 1
+  fi
+  if [ ! -s "$dest" ]; then
+    harness_log "FATAL: antigravity: OAuth token file at $dest is empty after the copy"
+    return 1
+  fi
+  harness_log "antigravity: account OAuth token file projected → $dest (0600; subscription tier is experimental)"
+  return 0
+}
+
 # Antigravity's Gemini API-key tier needs TWO things: GEMINI_API_KEY in the
 # environment AND `"modelProvider": "gemini"` in
 # ~/.gemini/antigravity-cli/settings.json. Neither alone works (the CLI
@@ -223,6 +281,13 @@ harness_antigravity_provision_settings() {
   [ -n "${GEMINI_API_KEY:-}" ] || return 0
   if harness_antigravity_oauth_token_mounted; then
     harness_log "antigravity: OAuth token file present — leaving settings.json alone (subscription credential wins over GEMINI_API_KEY)"
+    # A modelProvider left in settings.json by an earlier boot (e.g. before the
+    # token was mounted) would still point the CLI at the API-key provider. Do
+    # not rewrite an operator's file, but say so: only the operator can decide.
+    if [ -f "$(harness_antigravity_settings_json)" ] \
+      && [ -n "$(jq -r '.modelProvider // empty' "$(harness_antigravity_settings_json)" 2>/dev/null)" ]; then
+      harness_log "WARN: antigravity: $(harness_antigravity_settings_json) still sets modelProvider — remove it if the account OAuth token should be used"
+    fi
     return 0
   fi
   dir="$(harness_antigravity_settings_dir)"
@@ -273,8 +338,9 @@ harness_antigravity_provision_settings() {
 #     attempted update would drift from the pin or fail mid-run.
 #   - codex: no env var — its credential is the projected $CODEX_HOME/auth.json.
 #   - antigravity: MULTICA_ANTIGRAVITY_PATH pinned to the resolved `agy` when the
-#     operator did not set it, plus the modelProvider bootstrap for the Gemini
-#     API-key tier (see harness_antigravity_provision_settings).
+#     operator did not set it, the mounted account OAuth token file (if any)
+#     projected into $HOME/.gemini/antigravity-cli, plus the modelProvider
+#     bootstrap for the Gemini API-key tier (see the two provisioning helpers).
 # Returns non-zero when a selected harness's credential could not be provisioned
 # (fail closed: the daemon would otherwise start a task that cannot authenticate).
 harness_export_env() {
@@ -304,6 +370,7 @@ harness_export_env() {
           MULTICA_ANTIGRAVITY_PATH="$(command -v "$path" 2>/dev/null || printf '%s' "$path")"
           export MULTICA_ANTIGRAVITY_PATH
         fi
+        harness_antigravity_provision_token || return 1
         harness_antigravity_provision_settings || return 1
         ;;
     esac
