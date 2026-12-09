@@ -92,6 +92,15 @@
     },
     {
       "customType": "regex",
+      "description": "Google Antigravity CLI pin (ARG ANTIGRAVITY_VERSION in Dockerfile) -> google-antigravity/antigravity-cli GitHub releases. Upstream tags are bare `X.Y.Z` (no `v` prefix) and the ARG holds that tag text verbatim (the download URL is built from it), so no extractVersionTemplate is used: plain semver ordering is enough and the write-back keeps the bare form. The paired ANTIGRAVITY_PACKAGE_SHA256_LINUX_* ARGs are not tracked — upstream publishes no checksum file, so a version-only bump fails the build until both hashes are recomputed by hand (see docs/dependency-updates.md).",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": ["ARG ANTIGRAVITY_VERSION=(?<currentValue>[^\\s]+)"],
+      "depNameTemplate": "google-antigravity/antigravity-cli",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
       "description": "AWS CLI v2 pin (ARG AWS_CLI_VERSION in Dockerfile) -> every version heading in aws/aws-cli CHANGELOG.rst. semver versioning discards the non-version lines.",
       "managerFilePatterns": ["/^Dockerfile$/"],
       "matchStrings": ["ARG AWS_CLI_VERSION=(?<currentValue>[^\\s]+)"],
