@@ -49,7 +49,7 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    uses: FuelLabs/github-actions/.github/workflows/docker-build-push.yml@c2b9e5cd3e20180538f1b2d2841636e85eddfab4
+    uses: FuelLabs/github-actions/.github/workflows/docker-build-push.yml@4d173d0a542083f9b4974492b1fc9c4a1f2be953
     with:
       auth-mode: registry-login
       registry: ghcr.io
