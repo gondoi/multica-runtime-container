@@ -61,7 +61,7 @@ ARG INSTALL_ANTIGRAVITY_CLI=true
 ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_X64=1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210
 ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_ARM64=b0b2245872d8d1663d62567ecb8c58138c92597aca8ebaabcdfa30b03bfb9115
 # GitHub CLI (pinned). Installed as gh-real; /usr/local/bin/gh is bin/gh-wrapper.sh.
-ARG GH_VERSION=2.106.1
+ARG GH_VERSION=2.107.0
 # AWS CLI v2 (pinned). No baked-in credentials — see README AWS auth tiers.
 ARG AWS_CLI_VERSION=2.43.5
 # Upstream synfinatic/aws-sso-cli (not fuel-internal -eks). Pin deliberately.
