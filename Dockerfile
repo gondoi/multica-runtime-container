@@ -55,7 +55,7 @@ ARG CODEX_PACKAGE_SHA256_LINUX_ARM64=0de261ecf1e7f3028a7952f03fca2093f749277d385
 # image without it (~320 MB smaller on disk; the binary itself is ~304 MB, the
 # download ~110 MB); the boot gate then rejects
 # MULTICA_AGENT_CLI=antigravity with an actionable message.
-ARG ANTIGRAVITY_VERSION=1.5.25
+ARG ANTIGRAVITY_VERSION=1.5.30
 ARG INSTALL_ANTIGRAVITY_CLI=true
 # SHA-256 of agy_cli_linux_{x64,arm64}.tar.gz for tag ${ANTIGRAVITY_VERSION}.
 ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_X64=1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210
