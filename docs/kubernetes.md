@@ -11,7 +11,7 @@ the full boot contract and GitHub auth tier precedence.
 | --- | --- |
 | [`namespace.yaml`](../examples/k8s/namespace.yaml) | `multica-runtime` namespace (deploy-time name — replace it) |
 | [`serviceaccount.yaml`](../examples/k8s/serviceaccount.yaml) | ServiceAccount for the pod — IRSA annotation point for AWS creds |
-| [`secret.example.yaml`](../examples/k8s/secret.example.yaml) | Placeholder Secrets: Multica home, Cursor key, git auth (Claude Code + Codex + Antigravity + AWS optional) |
+| [`secret.example.yaml`](../examples/k8s/secret.example.yaml) | Placeholder Secrets: Multica home, Cursor key, git auth (Claude Code + Codex + Antigravity + Pi + AWS optional) |
 | [`pvc.yaml`](../examples/k8s/pvc.yaml) | `multica-runtime-workspaces` PVC — the only durable volume |
 | [`deployment.yaml`](../examples/k8s/deployment.yaml) | Single-replica Deployment wiring the Secrets + PVC together |
 
@@ -61,24 +61,23 @@ running, so checking it alone reports Ready forever.
 The **first** task run against the pod may cold-clone its repo; that is
 expected and is not part of the Ready gate.
 
-### Agent CLI harnesses (Cursor / Claude Code / OpenAI Codex / Google Antigravity)
+### Agent CLI harnesses (Cursor / Claude Code / OpenAI Codex / Google Antigravity / Pi)
 
 `MULTICA_AGENT_CLI` in `deployment.yaml` (default `cursor`) names the harnesses
-the pod provisions and hard-gates: `cursor`, `claude`, `codex`, `antigravity`, or
-any comma
-combination. The harness used for a specific run is chosen on the Multica agent
+the pod provisions and hard-gates: `cursor`, `claude`, `codex`, `antigravity`,
+`pi`, or any comma combination. The harness used for a specific run is chosen on the Multica agent
 definition; this only guarantees the CLI is present and authenticated in the
 pod.
 
 Harnesses it does **not** name are masked from the PATH the daemon and its tasks
-inherit (all four CLIs ship in the image). A selected harness is never masked,
+inherit (all five CLIs ship in the image). A selected harness is never masked,
 and the mask is a boot-time PATH rewrite — no image change, so updating the
 `MULTICA_AGENT_CLI` env value and restarting the pod is enough. `kubectl exec`
 shells start from the image env, so check the mask through the daemon:
 
 ```bash
 kubectl -n multica-runtime exec deploy/multica-runtime -- bash -c \
-  'p=$(pgrep -f "multica daemon" | head -1); d=$(tr "\0" "\n" </proc/$p/environ | sed -n "s/^PATH=//p"); for b in claude codex agy; do PATH=$d command -v $b || echo "$b masked"; done'
+  'p=$(pgrep -f "multica daemon" | head -1); d=$(tr "\0" "\n" </proc/$p/environ | sed -n "s/^PATH=//p"); for b in claude codex agy pi; do PATH=$d command -v $b || echo "$b masked"; done'
 ```
 
 The `claude` Secret + volume are shipped **commented out** in `deployment.yaml`
@@ -187,6 +186,35 @@ kubectl -n multica-runtime exec deploy/multica-runtime -- \
 kubectl -n multica-runtime exec deploy/multica-runtime -- \
   ls -l /home/agent/.gemini/antigravity-cli/antigravity-oauth-token
 kubectl -n multica-runtime logs deploy/multica-runtime | grep 'harness antigravity'
+```
+
+#### Pi
+
+Same pattern, simpler credential path: Pi reads provider API keys directly from
+its environment, so no projection file is needed. DeepSeek is the primary
+target; OpenRouter is the second; any other supported Pi provider variable
+(e.g. `XAI_API_KEY`) works too.
+
+1. Add the `pi` Secret from the commented block in `secret.example.yaml`
+   (`multica-runtime-pi`) with only the key(s) you use: `DEEPSEEK_API_KEY`,
+   `OPENROUTER_API_KEY`, or both.
+2. Uncomment the matching env var (`DEEPSEEK_API_KEY_FILE` /
+   `OPENROUTER_API_KEY_FILE`), the `pi` `volumeMount`, and the `pi` volume in
+   `deployment.yaml`. The volume's `items` list must name only the keys you
+   actually created. Optionally set `MULTICA_PI_MODEL` (e.g.
+   `deepseek/deepseek-v4-pro`) to pin the runtime default model; unset lets Pi
+   pick automatically from the configured provider key.
+3. Set `MULTICA_AGENT_CLI` to `pi` (or a combination).
+
+The Secret stays **commented** in the example for the same reason as the other
+harness Secrets: a mounted-but-absent Secret (or a missing key in `items`) fails
+the pod mount instead of the boot gate.
+
+Verify from inside the pod:
+
+```bash
+kubectl -n multica-runtime exec deploy/multica-runtime -- pi --version
+kubectl -n multica-runtime logs deploy/multica-runtime | grep 'harness pi'
 ```
 
 ### Switching GitHub auth tiers

@@ -169,5 +169,50 @@ else
   bad "default /run/secrets/antigravity/GEMINI_API_KEY path missing"
 fi
 
+# 11. Pi harness provider keys are lifted from their Secret mounts, and an env
+#     value wins over the file (same precedence as every other harness).
+PI_SECRETS="$SECRETS/pi"
+mkdir -p "$PI_SECRETS"
+printf '%s\n' 'deepseek-from-file' >"$PI_SECRETS/DEEPSEEK_API_KEY"
+printf '%s\n' 'openrouter-from-file' >"$PI_SECRETS/OPENROUTER_API_KEY"
+
+run_pi_keys() {
+  # run_pi_keys [ENV=VAL ...] → "<DEEPSEEK>|<OPENROUTER>" left in env.
+  (
+    cd "$WORK"
+    unset DEEPSEEK_API_KEY DEEPSEEK_API_KEY_FILE \
+      OPENROUTER_API_KEY OPENROUTER_API_KEY_FILE \
+      MULTICA_HOME MULTICA_HOME_SECRET_DIR
+    env "$@" bash -c '
+      set -uo pipefail
+      # shellcheck disable=SC1090
+      source "$1" >/dev/null 2>/dev/null
+      printf "%s|%s" "${DEEPSEEK_API_KEY:-}" "${OPENROUTER_API_KEY:-}"
+    ' _ "$SCRIPT"
+  )
+}
+
+out="$(run_pi_keys "DEEPSEEK_API_KEY_FILE=$PI_SECRETS/DEEPSEEK_API_KEY" \
+  "OPENROUTER_API_KEY_FILE=$PI_SECRETS/OPENROUTER_API_KEY")"
+if [ "$out" = "deepseek-from-file|openrouter-from-file" ]; then
+  ok "DEEPSEEK_API_KEY + OPENROUTER_API_KEY lifted from their *_FILE mounts"
+else
+  bad "pi provider keys were not lifted from their files: '$out'"
+fi
+
+out="$(run_pi_keys "DEEPSEEK_API_KEY=deepseek-from-env" \
+  "DEEPSEEK_API_KEY_FILE=$PI_SECRETS/DEEPSEEK_API_KEY")"
+if [ "${out%%|*}" = "deepseek-from-env" ]; then
+  ok "env DEEPSEEK_API_KEY wins over the mounted file"
+else
+  bad "deepseek key precedence wrong (env should win): '$out'"
+fi
+
+if grep -q '/run/secrets/pi/' "$SCRIPT"; then
+  ok "default pi secret path /run/secrets/pi/<VAR> documented in script"
+else
+  bad "default /run/secrets/pi/<VAR> path missing"
+fi
+
 printf '\n%s/%s checks passed\n' "$pass" "$((pass + fail))"
 [ "$fail" = 0 ]

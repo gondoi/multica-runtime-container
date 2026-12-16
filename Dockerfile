@@ -1,9 +1,9 @@
 # Multica runtime home-base — thin baseline image.
 #
-# Ships: OS essentials, Multica CLI, cursor-agent + Claude Code + OpenAI Codex
-# CLIs (the three agent CLI harnesses this image gates/authenticates), asdf
-# (+ plugin install), tini, non-root agent user. No consumer repo trees. No
-# other agent CLIs.
+# Ships: OS essentials, Multica CLI, cursor-agent + Claude Code + OpenAI Codex +
+# Google Antigravity + Pi CLIs (the agent CLI harnesses this image
+# gates/authenticates), asdf (+ plugin install), tini, non-root agent user. No
+# consumer repo trees. No other agent CLIs.
 # Harness invocation/protocol parsing belongs to the Multica CLI, not this image.
 # No mise (asdf is the locked version manager).
 #
@@ -60,6 +60,15 @@ ARG INSTALL_ANTIGRAVITY_CLI=true
 # SHA-256 of agy_cli_linux_{x64,arm64}.tar.gz for tag ${ANTIGRAVITY_VERSION}.
 ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_X64=1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210
 ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_ARM64=b0b2245872d8d1663d62567ecb8c58138c92597aca8ebaabcdfa30b03bfb9115
+# Pi coding agent CLI (`pi`, native Bun-compiled binary, no Node in the image).
+# Pinned to a github.com/earendil-works/pi release tag and verified against the
+# SHA256SUMS file published with that release (no `curl | sh`). The tarball is
+# ~57 MB compressed / ~126 MB on disk. INSTALL_PI_CLI=false produces an image
+# without it; the boot gate then rejects MULTICA_AGENT_CLI=pi with an
+# actionable message. Provider API keys (DEEPSEEK_API_KEY primary, OPENROUTER_API_KEY
+# or another Pi provider key) are supplied only at runtime — never baked in.
+ARG PI_VERSION=1.10.0
+ARG INSTALL_PI_CLI=true
 # GitHub CLI (pinned). Installed as gh-real; /usr/local/bin/gh is bin/gh-wrapper.sh.
 ARG GH_VERSION=2.107.0
 # AWS CLI v2 (pinned). No baked-in credentials — see README AWS auth tiers.
@@ -272,6 +281,44 @@ RUN set -eux; \
     mkdir -p /home/agent/.gemini/antigravity-cli; \
     chown -R agent:agent /home/agent/.gemini; \
     agy --version
+
+# ── Pi coding agent CLI (pinned tarball; no baked credentials) ───────────
+# Downloaded from the earendil-works/pi GitHub release for the pinned tag and
+# verified against the SHA256SUMS published with that release. The tarball is a
+# directory bundle (pi/pi + its assets); it is installed under /usr/local/lib/pi
+# and symlinked as /usr/local/bin/pi. Auth is env-only at runtime
+# (DEEPSEEK_API_KEY, OPENROUTER_API_KEY or another Pi provider API key) — see
+# README "Pi credential tiers".
+RUN set -eux; \
+    if [ "${INSTALL_PI_CLI}" != "true" ]; then \
+      echo "pi CLI: skipped (INSTALL_PI_CLI=${INSTALL_PI_CLI})"; \
+      exit 0; \
+    fi; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      amd64) pi_arch=x64 ;; \
+      arm64) pi_arch=arm64 ;; \
+      *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
+    esac; \
+    base="https://github.com/earendil-works/pi/releases/download/v${PI_VERSION}"; \
+    pi_tar="pi-linux-${pi_arch}.tar.gz"; \
+    mkdir -p /tmp/pi /usr/local/lib/pi; \
+    curl -fsSL "$base/SHA256SUMS" -o /tmp/pi/SHA256SUMS; \
+    pi_sha="$(awk -v f="$pi_tar" '$2 == f { print $1; exit }' /tmp/pi/SHA256SUMS)"; \
+    if ! printf '%s' "$pi_sha" | grep -Eq '^[0-9a-f]{64}$'; then \
+      echo "pi CLI: no SHA256SUMS entry for $pi_tar (version ${PI_VERSION})" >&2; \
+      exit 1; \
+    fi; \
+    curl -fsSL "$base/$pi_tar" -o "/tmp/pi/$pi_tar"; \
+    /usr/local/bin/verify-sha256.sh "/tmp/pi/$pi_tar" "$pi_sha" \
+      "pi ${PI_VERSION} (linux-${pi_arch})"; \
+    tar -xzf "/tmp/pi/$pi_tar" -C /usr/local/lib/pi --strip-components=1; \
+    rm -rf /tmp/pi; \
+    chmod 0755 /usr/local/lib/pi/pi; \
+    ln -sf /usr/local/lib/pi/pi /usr/local/bin/pi; \
+    mkdir -p /home/agent/.pi/agent; \
+    chown -R agent:agent /home/agent/.pi; \
+    pi --version
 
 # ── GitHub CLI (pinned release tarball; wrapper installed below) ─────────
 RUN arch="$(dpkg --print-architecture)" && \

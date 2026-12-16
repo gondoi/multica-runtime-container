@@ -17,6 +17,9 @@
 #                           | an Antigravity account OAuth token file
 #                             (subscription tier; EXPERIMENTAL — see the
 #                             provisioning helpers below)
+#   pi           pi         DEEPSEEK_API_KEY, OPENROUTER_API_KEY or another
+#                           supported Pi provider API key (env or Secret file;
+#                           Pi reads provider keys from its own env vars)
 #
 # Selection: MULTICA_AGENT_CLI — comma and/or space separated, default `cursor`
 # (previous behaviour, so existing deployments keep their exact boot contract).
@@ -25,6 +28,7 @@
 #   MULTICA_AGENT_CLI=claude                  # Claude Code only
 #   MULTICA_AGENT_CLI=codex                   # OpenAI Codex only
 #   MULTICA_AGENT_CLI=antigravity             # Google Antigravity only
+#   MULTICA_AGENT_CLI=pi                      # Pi coding agent only
 #   MULTICA_AGENT_CLI=cursor,claude,codex     # all three must be usable
 #
 # Every selected harness is a HARD boot gate: missing binary or missing
@@ -32,9 +36,9 @@
 # Harnesses *not* selected are ignored by the gate, and after the gate passes
 # their binaries are *masked* out of the PATH the daemon (and every task it
 # spawns) inherits — see "Masking unselected harnesses from PATH" below. The
-# image ships cursor-agent, claude, codex and agy unconditionally, so masking is
-# what keeps a Cursor-only deployment from advertising a Claude, Codex or
-# Antigravity harness it never configured.
+# image ships cursor-agent, claude, codex, agy and pi unconditionally, so
+# masking is what keeps a Cursor-only deployment from advertising a Claude,
+# Codex, Antigravity or Pi harness it never configured.
 #
 # Note: MULTICA_AGENT_CLI is this container's provision/gate selector, not the
 # daemon's per-run harness switch — the harness for a given run comes from the
@@ -49,11 +53,11 @@
 harness_log() { printf '%s\n' "$*" >&2; }
 
 # Known harness names, one per line.
-harness_known() { printf '%s\n' cursor claude codex antigravity; }
+harness_known() { printf '%s\n' cursor claude codex antigravity pi; }
 
 harness_is_known() {
   case "${1:-}" in
-    cursor|claude|codex|antigravity) return 0 ;;
+    cursor|claude|codex|antigravity|pi) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -65,19 +69,21 @@ harness_bin_name() {
     claude) printf 'claude\n' ;;
     codex) printf 'codex\n' ;;
     antigravity) printf 'agy\n' ;;
+    pi) printf 'pi\n' ;;
     *) return 1 ;;
   esac
 }
 
 # Binary the daemon will spawn for a harness, honouring the daemon's own path
 # overrides (MULTICA_CURSOR_PATH / MULTICA_CLAUDE_PATH / MULTICA_CODEX_PATH /
-# MULTICA_ANTIGRAVITY_PATH) when the operator set them explicitly.
+# MULTICA_ANTIGRAVITY_PATH / MULTICA_PI_PATH) when the operator set them explicitly.
 harness_bin_path() {
   case "${1:-}" in
     cursor) printf '%s\n' "${MULTICA_CURSOR_PATH:-$(harness_bin_name cursor)}" ;;
     claude) printf '%s\n' "${MULTICA_CLAUDE_PATH:-$(harness_bin_name claude)}" ;;
     codex) printf '%s\n' "${MULTICA_CODEX_PATH:-$(harness_bin_name codex)}" ;;
     antigravity) printf '%s\n' "${MULTICA_ANTIGRAVITY_PATH:-$(harness_bin_name antigravity)}" ;;
+    pi) printf '%s\n' "${MULTICA_PI_PATH:-$(harness_bin_name pi)}" ;;
     *) return 1 ;;
   esac
 }
@@ -92,6 +98,7 @@ harness_cred_vars() {
     claude) printf 'ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_AUTH_TOKEN\n' ;;
     codex) printf 'OPENAI_API_KEY (or a pre-provisioned $CODEX_HOME/auth.json)\n' ;;
     antigravity) printf 'GEMINI_API_KEY (API-key tier) or an account OAuth token file mounted at /run/secrets/antigravity/antigravity-oauth-token or $ANTIGRAVITY_OAUTH_TOKEN_FILE (subscription tier, experimental)\n' ;;
+    pi) printf 'DEEPSEEK_API_KEY, OPENROUTER_API_KEY or another supported Pi provider API key (env or /run/secrets/pi/<VAR>)\n' ;;
     *) return 1 ;;
   esac
 }
@@ -126,6 +133,51 @@ harness_antigravity_oauth_token_mounted() {
   [ -f "$src" ] && [ -s "$src" ]
 }
 
+# Provider API-key variables Pi accepts (the single-variable hosted providers
+# from Pi's docs/providers.md). DEEPSEEK_API_KEY is the primary target;
+# OPENROUTER_API_KEY is the second. The others let a deployment reuse a key it
+# already provides for another harness (ANTHROPIC_API_KEY, OPENAI_API_KEY,
+# GEMINI_API_KEY) or supply a different Pi provider without changing the image.
+# Pi itself reads these straight from the process environment — no projection.
+harness_pi_provider_vars() {
+  printf '%s\n' \
+    DEEPSEEK_API_KEY \
+    OPENROUTER_API_KEY \
+    ANTHROPIC_API_KEY \
+    ANTHROPIC_OAUTH_TOKEN \
+    ANTHROPIC_AUTH_TOKEN \
+    OPENAI_API_KEY \
+    GEMINI_API_KEY \
+    XAI_API_KEY \
+    GROQ_API_KEY \
+    MISTRAL_API_KEY \
+    CEREBRAS_API_KEY \
+    FIREWORKS_API_KEY \
+    TOGETHER_API_KEY \
+    BASETEN_API_KEY \
+    HF_TOKEN \
+    KIMI_API_KEY \
+    MINIMAX_API_KEY \
+    MOONSHOT_API_KEY \
+    ZAI_API_KEY \
+    AI_GATEWAY_API_KEY \
+    NVIDIA_API_KEY \
+    COPILOT_GITHUB_TOKEN \
+    OPENCODE_API_KEY \
+    GOOGLE_CLOUD_API_KEY
+}
+
+harness_pi_creds_ok() {
+  local var
+  while read -r var; do
+    [ -n "$var" ] || continue
+    if [ -n "${!var:-}" ]; then
+      return 0
+    fi
+  done < <(harness_pi_provider_vars)
+  return 1
+}
+
 # Are credentials present in the environment? Secret file mounts are already
 # lifted into env by materialize-secrets.sh before this runs, so env-only checks
 # cover both mount and env-file paths. codex is the exception: codex-cli 0.167.0
@@ -148,6 +200,7 @@ harness_creds_ok() {
       [ -s "$(harness_codex_auth_json)" ]
       ;;
     antigravity) [ -n "${GEMINI_API_KEY:-}" ] || harness_antigravity_oauth_token_mounted ;;
+    pi) harness_pi_creds_ok ;;
     *) return 1 ;;
   esac
 }
@@ -158,6 +211,7 @@ harness_install_hint() {
     claude) printf 'INSTALL_CLAUDE_CLI=true' ;;
     codex) printf 'INSTALL_CODEX_CLI=true' ;;
     antigravity) printf 'INSTALL_ANTIGRAVITY_CLI=true' ;;
+    pi) printf 'INSTALL_PI_CLI=true' ;;
     cursor) printf 'the default image (cursor-agent ships unconditionally)' ;;
     *) return 1 ;;
   esac
@@ -341,6 +395,9 @@ harness_antigravity_provision_settings() {
 #     operator did not set it, the mounted account OAuth token file (if any)
 #     projected into $HOME/.gemini/antigravity-cli, plus the modelProvider
 #     bootstrap for the Gemini API-key tier (see the two provisioning helpers).
+#   - pi: MULTICA_PI_PATH pinned to the resolved `pi`, and PI_SKIP_VERSION_CHECK=1
+#     so the pinned binary does not phone pi.dev for an update check at startup.
+#     Provider keys stay in the process environment; Pi reads them directly.
 # Returns non-zero when a selected harness's credential could not be provisioned
 # (fail closed: the daemon would otherwise start a task that cannot authenticate).
 harness_export_env() {
@@ -372,6 +429,14 @@ harness_export_env() {
         fi
         harness_antigravity_provision_token || return 1
         harness_antigravity_provision_settings || return 1
+        ;;
+      pi)
+        path="$(harness_bin_path pi)"
+        if [ -z "${MULTICA_PI_PATH:-}" ]; then
+          MULTICA_PI_PATH="$(command -v "$path" 2>/dev/null || printf '%s' "$path")"
+          export MULTICA_PI_PATH
+        fi
+        export PI_SKIP_VERSION_CHECK="${PI_SKIP_VERSION_CHECK:-1}"
         ;;
     esac
   done

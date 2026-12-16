@@ -17,6 +17,8 @@
 #     reaches the daemon env without ever appearing in the logs; the
 #     subscription tier (experimental) projects a mounted account OAuth token
 #     file into $HOME at 0600 and never writes modelProvider
+#   - Pi harness: `pi` runs as the non-root user, a Secret-projected
+#     DEEPSEEK_API_KEY reaches the daemon env without ever appearing in the logs
 #   - Harness PATH mask: harnesses MULTICA_AGENT_CLI did not select are
 #     unresolvable in the daemon/task PATH (BOX-112)
 #   - login workspace_id clobber → re-pin from Secret / MULTICA_WORKSPACE slug
@@ -55,6 +57,7 @@ cname_codexproj=""
 cname_antigravity=""
 cname_antigravity_token=""
 cname_antigravity_token_key=""
+cname_pi=""
 cname_machine=""
 cname_nolog=""
 cname_wedged=""
@@ -80,6 +83,7 @@ cleanup() {
   [ -n "$cname_antigravity" ] && docker rm -f "$cname_antigravity" >/dev/null 2>&1 || true
   [ -n "$cname_antigravity_token" ] && docker rm -f "$cname_antigravity_token" >/dev/null 2>&1 || true
   [ -n "$cname_antigravity_token_key" ] && docker rm -f "$cname_antigravity_token_key" >/dev/null 2>&1 || true
+  [ -n "$cname_pi" ] && docker rm -f "$cname_pi" >/dev/null 2>&1 || true
   [ -n "$cname_nolog" ] && docker rm -f "$cname_nolog" >/dev/null 2>&1 || true
   [ -n "$cname_wedged" ] && docker rm -f "$cname_wedged" >/dev/null 2>&1 || true
   [ -n "$cname_awsnopin" ] && docker rm -f "$cname_awsnopin" >/dev/null 2>&1 || true
@@ -224,6 +228,7 @@ run_crash no-cursor "$FIX/crash-no-cursor.env"
 run_crash no-claude-auth "$FIX/crash-no-claude-auth.env"
 run_crash no-codex-auth "$FIX/crash-no-codex-auth.env"
 run_crash no-antigravity-auth "$FIX/crash-no-antigravity-auth.env"
+run_crash no-pi-auth "$FIX/crash-no-pi-auth.env"
 # The crash message must name the missing credential, not just exit non-zero.
 if grep -q 'antigravity harness auth required' "/tmp/multica-boot-crash.no-antigravity-auth.out" \
   && grep -q 'GEMINI_API_KEY' "/tmp/multica-boot-crash.no-antigravity-auth.out"; then
@@ -232,7 +237,14 @@ else
   bad "antigravity crash output does not name GEMINI_API_KEY"
   sed -n '1,40p' /tmp/multica-boot-crash.no-antigravity-auth.out >&2 || true
 fi
-run_crash no-antigravity-auth "$FIX/crash-no-antigravity-auth.env"
+if grep -q 'pi harness auth required' "/tmp/multica-boot-crash.no-pi-auth.out" \
+  && grep -q 'DEEPSEEK_API_KEY' "/tmp/multica-boot-crash.no-pi-auth.out" \
+  && grep -q 'OPENROUTER_API_KEY' "/tmp/multica-boot-crash.no-pi-auth.out"; then
+  ok "crash/no-pi-auth names the missing Pi provider key (DEEPSEEK_API_KEY, OPENROUTER_API_KEY)"
+else
+  bad "pi crash output does not name the provider credential variables"
+  sed -n '1,40p' /tmp/multica-boot-crash.no-pi-auth.out >&2 || true
+fi
 run_crash unknown-harness "$FIX/crash-unknown-harness.env"
 run_crash no-git "$FIX/crash-no-git.env"
 run_crash bad-log-level "$FIX/crash-bad-log-level.env"
@@ -827,6 +839,53 @@ else
   ok "token+key boot states the token wins and never logs the token value"
 fi
 
+echo "==> Happy path — Pi harness (Secret-projected DEEPSEEK_API_KEY)"
+cname_pi="multica-boot-seam-pi-$$"
+docker run -d --name "$cname_pi" \
+  --env-file "$FIX/happy-pi.env" \
+  -v "$STUB:/usr/local/bin/multica:ro" \
+  -v "$SECRETS/multica-home:/run/secrets/multica-home:ro" \
+  -v "$SECRETS/pi:/run/secrets/pi:ro" \
+  -v "$SECRETS/git:/run/secrets/git:ro" \
+  "$IMAGE" >/dev/null
+assert_ready_container "$cname_pi" "happy/pi Ready"
+
+if pi_ver="$(docker exec "$cname_pi" pi --version 2>&1)"; then
+  ok "pi CLI runs as non-root agent user ($(printf '%s' "$pi_ver" | tail -1))"
+else
+  bad "pi CLI failed to run in the container: $pi_ver"
+fi
+
+if wait_log "$cname_pi" 'harness pi: ok'; then
+  ok "pi harness gate passed from projected DEEPSEEK_API_KEY file"
+else
+  bad "pi harness gate did not report ok"
+  docker logs "$cname_pi" >&2 || true
+fi
+
+if wait_log "$cname_pi" 'agent harnesses: pi'; then
+  ok "pi-only boot needs no Cursor/Claude/Codex/Antigravity credential (harnesses: pi)"
+else
+  bad "boot did not report the pi-only harness selection"
+  docker logs "$cname_pi" >&2 || true
+fi
+
+pi_daemon_pid="$(docker exec "$cname_pi" pgrep -f 'sleep infinity' 2>/dev/null | head -1 || true)"
+if [ -n "$pi_daemon_pid" ] \
+  && docker exec "$cname_pi" bash -c "tr '\\0' '\\n' < /proc/${pi_daemon_pid}/environ | grep -qx 'MULTICA_PI_PATH=/usr/local/bin/pi'" \
+  && docker exec "$cname_pi" bash -c "tr '\\0' '\\n' < /proc/${pi_daemon_pid}/environ | grep -qx 'PI_SKIP_VERSION_CHECK=1'" \
+  && docker exec "$cname_pi" bash -c "tr '\\0' '\\n' < /proc/${pi_daemon_pid}/environ | grep -qx 'DEEPSEEK_API_KEY=sk-pi-boot_seam_fixture'"; then
+  ok "daemon env pins MULTICA_PI_PATH + PI_SKIP_VERSION_CHECK and carries DEEPSEEK_API_KEY"
+else
+  bad "daemon environment is missing the pi path/key/version-check pin"
+fi
+
+if log_has "$cname_pi" 'sk-pi-boot_seam_fixture'; then
+  bad "pi credential leaked into the boot log"
+else
+  ok "pi credential never appears in container logs"
+fi
+
 echo "==> Harness PATH mask — unselected harnesses leave the daemon/task PATH"
 # BOX-112: the image ships cursor-agent, claude, codex and agy, so a deployment
 # that selected only one must not find the others on the PATH the daemon (and
@@ -836,10 +895,11 @@ proj_daemon_path="$(daemon_env_path "$cname_proj" || true)"
 if [ -n "$proj_daemon_path" ] && daemon_has_bin "$cname_proj" cursor-agent \
   && ! daemon_has_bin "$cname_proj" claude \
   && ! daemon_has_bin "$cname_proj" codex \
-  && ! daemon_has_bin "$cname_proj" agy; then
-  ok "cursor-only daemon PATH: cursor-agent resolvable, claude + codex + agy masked"
+  && ! daemon_has_bin "$cname_proj" agy \
+  && ! daemon_has_bin "$cname_proj" pi; then
+  ok "cursor-only daemon PATH: cursor-agent resolvable, claude + codex + agy + pi masked"
 else
-  bad "cursor-only daemon PATH still exposes claude/codex (PATH='${proj_daemon_path}')"
+  bad "cursor-only daemon PATH still exposes claude/codex/agy/pi (PATH='${proj_daemon_path}')"
 fi
 if printf '%s' "${proj_daemon_path:-}" | grep -q 'multica-harness-mask/entry-'; then
   ok "cursor-only daemon PATH points at the boot-time harness mask mirror"
@@ -858,10 +918,11 @@ if [ -n "$claude_daemon_path" ] && daemon_has_bin "$cname_claude" claude \
   && ! daemon_has_bin "$cname_claude" cursor-agent \
   && ! daemon_has_bin "$cname_claude" agent \
   && ! daemon_has_bin "$cname_claude" codex \
-  && ! daemon_has_bin "$cname_claude" agy; then
-  ok "claude-only daemon PATH: claude resolvable, cursor-agent + 'agent' alias + codex + agy masked"
+  && ! daemon_has_bin "$cname_claude" agy \
+  && ! daemon_has_bin "$cname_claude" pi; then
+  ok "claude-only daemon PATH: claude resolvable, cursor-agent + 'agent' alias + codex + agy + pi masked"
 else
-  bad "claude-only daemon PATH still exposes cursor-agent/agent/codex/agy (PATH='${claude_daemon_path}')"
+  bad "claude-only daemon PATH still exposes cursor-agent/agent/codex/agy/pi (PATH='${claude_daemon_path}')"
 fi
 if [ -n "$claude_daemon_path" ] \
   && docker exec "$cname_claude" bash -c "PATH='${claude_daemon_path}'; export PATH; claude --version" >/dev/null 2>&1; then
@@ -893,8 +954,9 @@ if [ -n "$both_daemon_path" ] && daemon_has_bin "$cname_both" cursor-agent \
   && daemon_has_bin "$cname_both" claude \
   && daemon_has_bin "$cname_both" codex \
   && daemon_has_bin "$cname_both" agy \
+  && daemon_has_bin "$cname_both" pi \
   && ! printf '%s' "$both_daemon_path" | grep -q 'multica-harness-mask'; then
-  ok "cursor,claude,codex,antigravity daemon PATH: all resolvable, no mask mirror (mask is a no-op)"
+  ok "cursor,claude,codex,antigravity,pi daemon PATH: all resolvable, no mask mirror (mask is a no-op)"
 else
   bad "all-selected boot masked a selected harness (PATH='${both_daemon_path}')"
 fi
