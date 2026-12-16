@@ -49,7 +49,7 @@ spec:
             - name: CURSOR_API_KEY_FILE
               value: /run/secrets/cursor/CURSOR_API_KEY
             # Agent CLI harnesses provisioned + gated at boot: cursor | claude |
-            # codex | antigravity | any comma combination. Default cursor =
+            # codex | antigravity | pi | any comma combination. Default cursor =
             # pre-Claude boot contract unchanged.
             - name: MULTICA_AGENT_CLI
               value: cursor
@@ -85,6 +85,19 @@ spec:
             #   value: /run/secrets/antigravity/GEMINI_API_KEY
             # - name: ANTIGRAVITY_OAUTH_TOKEN_FILE
             #   value: /run/secrets/antigravity/antigravity-oauth-token
+            # Pi harness (use with MULTICA_AGENT_CLI=pi or a combination).
+            # Provider API keys are read from env; DeepSeek is primary and
+            # OpenRouter second. Any other supported Pi provider variable can
+            # be mounted/exported the same way. Optional MULTICA_PI_MODEL pins
+            # the runtime default model (e.g. deepseek/deepseek-v4-pro); unset
+            # lets Pi pick automatically from the configured provider key.
+            # Requires the `pi` Secret + volume/mount further down.
+            # - name: DEEPSEEK_API_KEY_FILE
+            #   value: /run/secrets/pi/DEEPSEEK_API_KEY
+            # - name: OPENROUTER_API_KEY_FILE
+            #   value: /run/secrets/pi/OPENROUTER_API_KEY
+            # - name: MULTICA_PI_MODEL
+            #   value: deepseek/deepseek-v4-pro
             - name: GITHUB_TOKEN_FILE
               value: /run/secrets/git/GITHUB_TOKEN
             # Optional GitHub App path (org-safe; replaces PAT when mounted):
@@ -190,6 +203,12 @@ spec:
             # - name: antigravity
             #   mountPath: /run/secrets/antigravity
             #   readOnly: true
+            # Optional — Pi harness provider API keys (see pi Secret in
+            # secret.example.yaml). Uncomment together with the volume below
+            # and DEEPSEEK_API_KEY_FILE / OPENROUTER_API_KEY_FILE above.
+            # - name: pi
+            #   mountPath: /run/secrets/pi
+            #   readOnly: true
             - name: git
               mountPath: /run/secrets/git
               readOnly: true
@@ -281,6 +300,18 @@ spec:
         #       # subscription tier (experimental) instead of / alongside:
         #       # - key: antigravity-oauth-token
         #       #   path: antigravity-oauth-token
+        # Optional — Pi harness provider API keys. Mount ONLY the key(s) you
+        # put in the Secret (the kubelet fails the mount on a missing key), then
+        # uncomment the matching env var and the `pi` volumeMount above.
+        # - name: pi
+        #   secret:
+        #     secretName: multica-runtime-pi
+        #     items:
+        #       - key: DEEPSEEK_API_KEY
+        #         path: DEEPSEEK_API_KEY
+        #       # OpenRouter (or another provider variable) instead of / alongside:
+        #       # - key: OPENROUTER_API_KEY
+        #       #   path: OPENROUTER_API_KEY
         - name: git
           secret:
             secretName: multica-runtime-git

@@ -5,9 +5,10 @@
 # $CODEX_HOME/auth.json) or a pre-provisioned auth.json; antigravity → agy +
 # GEMINI_API_KEY (API-key tier) or an account OAuth token file (subscription
 # tier, experimental), plus the modelProvider bootstrap in settings.json;
-# unselected harnesses → removed from PATH). No Docker, no network, no real
-# binaries: stub executables on a throwaway PATH stand in for
-# cursor-agent/claude/codex/agy.
+# pi → pi + DEEPSEEK_API_KEY / OPENROUTER_API_KEY / another supported Pi
+# provider key; unselected harnesses → removed from PATH). No Docker, no
+# network, no real binaries: stub executables on a throwaway PATH stand in for
+# cursor-agent/claude/codex/agy/pi.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -58,6 +59,12 @@ printf '#!/bin/sh\necho 1.5.25\n' >"$WORK/agy-stub"
 chmod +x "$WORK/agy-stub"
 cp "$WORK/agy-stub" "$WORK/all/agy"
 chmod +x "$WORK/all/agy"
+# Pi stand-in (`pi --version` is all the gate needs from the binary).
+printf '#!/bin/sh\necho 1.10.0\n' >"$WORK/pi-stub"
+chmod +x "$WORK/pi-stub"
+cp "$WORK/pi-stub" "$WORK/full/pi"
+cp "$WORK/pi-stub" "$WORK/all/pi"
+chmod +x "$WORK/full/pi" "$WORK/all/pi"
 
 # Same image layout, but `codex login --with-api-key` fails: the gate must fail
 # closed rather than start a daemon whose credential was never written.
@@ -93,6 +100,8 @@ printf 'cursor_path=%s\n' "${MULTICA_CURSOR_PATH:-}"
 printf 'claude_path=%s\n' "${MULTICA_CLAUDE_PATH:-}"
 printf 'codex_path=%s\n' "${MULTICA_CODEX_PATH:-}"
 printf 'antigravity_path=%s\n' "${MULTICA_ANTIGRAVITY_PATH:-}"
+printf 'pi_path=%s\n' "${MULTICA_PI_PATH:-}"
+printf 'pi_skip_version_check=%s\n' "${PI_SKIP_VERSION_CHECK:-}"
 printf 'autoupdater=%s\n' "${DISABLE_AUTOUPDATER:-}"
 # Antigravity credential bootstrap: settings.json is expected only for the
 # API-key tier. Report key presence, never the key itself.
@@ -144,10 +153,17 @@ chmod +x "$WORK/probe-gate.sh"
 # ~/.codex. The default home is wiped per case; CASE_CODEX_HOME pre-seeds one
 # (used by the pre-provisioned-auth.json cases).
 HARNESS_VARS=(-u MULTICA_AGENT_CLI -u CURSOR_API_KEY -u ANTHROPIC_API_KEY
-  -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_AUTH_TOKEN -u OPENAI_API_KEY
+  -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_OAUTH_TOKEN
+  -u OPENAI_API_KEY -u DEEPSEEK_API_KEY -u OPENROUTER_API_KEY
+  -u XAI_API_KEY -u GROQ_API_KEY -u MISTRAL_API_KEY -u CEREBRAS_API_KEY
+  -u FIREWORKS_API_KEY -u TOGETHER_API_KEY -u BASETEN_API_KEY -u HF_TOKEN
+  -u KIMI_API_KEY -u MINIMAX_API_KEY -u MOONSHOT_API_KEY -u ZAI_API_KEY
+  -u AI_GATEWAY_API_KEY -u NVIDIA_API_KEY -u COPILOT_GITHUB_TOKEN
+  -u OPENCODE_API_KEY -u GOOGLE_CLOUD_API_KEY
   -u MULTICA_CURSOR_PATH -u MULTICA_CLAUDE_PATH -u MULTICA_CODEX_PATH
-  -u MULTICA_ANTIGRAVITY_PATH -u GEMINI_API_KEY -u ANTIGRAVITY_OAUTH_TOKEN_FILE
-  -u DISABLE_AUTOUPDATER -u CODEX_HOME
+  -u MULTICA_ANTIGRAVITY_PATH -u MULTICA_PI_PATH
+  -u GEMINI_API_KEY -u ANTIGRAVITY_OAUTH_TOKEN_FILE
+  -u PI_SKIP_VERSION_CHECK -u DISABLE_AUTOUPDATER -u CODEX_HOME
   -u MULTICA_HARNESS_MASK_DIR)
 
 run_gate() {
@@ -215,7 +231,8 @@ for spec in "claude:claude" "codex:codex" "cursor,claude:cursor,claude" "claude 
   "cursor,claude,codex:cursor,claude,codex" "claude codex:claude,codex" \
   "antigravity:antigravity" "ANTIGRAVITY:antigravity" \
   "cursor,antigravity:cursor,antigravity" \
-  "claude codex antigravity:claude,codex,antigravity" \
+  "pi:pi" "cursor,pi:cursor,pi" \
+  "claude codex antigravity pi:claude,codex,antigravity,pi" \
   "CLAUDE:claude" "CODEX:codex" "claude,claude:claude" "codex,codex:codex" \
   "cursor, claude :cursor,claude"; do
   want="${spec##*:}"
@@ -306,10 +323,20 @@ else
   bad "mounted OAuth token file alone did not pass/project: $out"
 fi
 
-expect_gate_ok "all four harnesses gate passes with all four credentials" \
-  "$WORK/all" MULTICA_AGENT_CLI=cursor,claude,codex,antigravity \
+expect_gate_ok "pi gate passes with DEEPSEEK_API_KEY + pi binary" \
+  "$WORK/all" MULTICA_AGENT_CLI=pi DEEPSEEK_API_KEY=sk-deepseek-test
+
+expect_gate_ok "pi gate passes with OPENROUTER_API_KEY + pi binary" \
+  "$WORK/all" MULTICA_AGENT_CLI=pi OPENROUTER_API_KEY=sk-or-test
+
+expect_gate_ok "pi gate accepts another supported provider key (XAI_API_KEY)" \
+  "$WORK/all" MULTICA_AGENT_CLI=pi XAI_API_KEY=xai-test
+
+expect_gate_ok "all five harnesses gate passes with all five credentials" \
+  "$WORK/all" MULTICA_AGENT_CLI=cursor,claude,codex,antigravity,pi \
   CURSOR_API_KEY=cursor_test ANTHROPIC_API_KEY=sk-ant-test \
-  OPENAI_API_KEY=sk-codex-test GEMINI_API_KEY=gemini-api-key-test
+  OPENAI_API_KEY=sk-codex-test GEMINI_API_KEY=gemini-api-key-test \
+  DEEPSEEK_API_KEY=sk-deepseek-test
 
 # Regression guard: a Claude-only deployment must not need a Cursor key, and
 # the gate must say which harness it accepted.
@@ -409,6 +436,26 @@ expect_gate_fail "missing antigravity binary hint names INSTALL_ANTIGRAVITY_CLI"
   "build with INSTALL_ANTIGRAVITY_CLI=true" "$WORK/full" \
   MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test
 
+expect_gate_fail "missing pi credential fails the gate" \
+  "pi harness auth required" "$WORK/all" MULTICA_AGENT_CLI=pi
+
+expect_gate_fail "missing pi credential names DEEPSEEK_API_KEY" \
+  "DEEPSEEK_API_KEY" "$WORK/all" MULTICA_AGENT_CLI=pi
+
+expect_gate_fail "missing pi credential names OPENROUTER_API_KEY" \
+  "OPENROUTER_API_KEY" "$WORK/all" MULTICA_AGENT_CLI=pi
+
+expect_gate_fail "cursor credential does not satisfy the pi gate" \
+  "pi harness auth required" "$WORK/all" MULTICA_AGENT_CLI=pi CURSOR_API_KEY=cursor_test
+
+expect_gate_fail "missing pi binary fails the gate" \
+  "required binary not on PATH: pi" "$WORK/cursor-only" \
+  MULTICA_AGENT_CLI=pi DEEPSEEK_API_KEY=sk-deepseek-test
+
+expect_gate_fail "missing pi binary hint names INSTALL_PI_CLI" \
+  "build with INSTALL_PI_CLI=true" "$WORK/cursor-only" \
+  MULTICA_AGENT_CLI=pi DEEPSEEK_API_KEY=sk-deepseek-test
+
 # ── exported env for the daemon ──────────────────────────────────────────
 out="$(run_gate "$WORK/full" MULTICA_AGENT_CLI=claude ANTHROPIC_API_KEY=sk-ant-test)"
 if printf '%s' "$out" | grep -qx "claude_path=$WORK/full/claude" \
@@ -490,6 +537,23 @@ if grep -qx "antigravity_path=$WORK/all/agy" <<<"$out"; then
   ok "explicit MULTICA_ANTIGRAVITY_PATH override is honoured"
 else
   bad "MULTICA_ANTIGRAVITY_PATH override not honoured: $out"
+fi
+
+out="$(run_gate "$WORK/all" MULTICA_AGENT_CLI=pi DEEPSEEK_API_KEY=sk-deepseek-test)"
+if grep -qx "pi_path=$WORK/all/pi" <<<"$out" \
+  && grep -qx 'pi_skip_version_check=1' <<<"$out" \
+  && grep -qx 'autoupdater=' <<<"$out"; then
+  ok "pi selection pins MULTICA_PI_PATH and exports PI_SKIP_VERSION_CHECK=1"
+else
+  bad "pi selection did not pin its path / disable version check: $out"
+fi
+
+out="$(run_gate "$WORK/all" MULTICA_AGENT_CLI=pi DEEPSEEK_API_KEY=sk-deepseek-test \
+  MULTICA_PI_PATH="$WORK/all/pi")"
+if grep -qx "pi_path=$WORK/all/pi" <<<"$out"; then
+  ok "explicit MULTICA_PI_PATH override is honoured"
+else
+  bad "MULTICA_PI_PATH override not honoured: $out"
 fi
 
 # An operator-provided modelProvider must never be overwritten (it selects a
@@ -579,7 +643,7 @@ else
   bad "antigravity rewrote an unparseable settings.json: $out"
 fi
 
-if printf '%s' "$out" | grep -qiE 'sk-ant-test|sk-codex-test|gemini-api-key-test|unit-test-fake-oauth-token|unit-test-fake-mounted-oauth-token'; then
+if printf '%s' "$out" | grep -qiE 'sk-ant-test|sk-codex-test|sk-deepseek-test|sk-or-test|gemini-api-key-test|unit-test-fake-oauth-token|unit-test-fake-mounted-oauth-token'; then
   bad "gate output leaked a credential value"
 else
   ok "gate output never echoes credential values"
@@ -594,9 +658,10 @@ cp "$WORK/full/claude" "$WORK/aliased/claude"
 cp "$WORK/full/cursor-agent" "$WORK/aliased/cursor-agent"
 cp "$WORK/codex-stub" "$WORK/aliased/codex"
 cp "$WORK/agy-stub" "$WORK/aliased/agy"
+cp "$WORK/pi-stub" "$WORK/aliased/pi"
 ln -sf "$WORK/aliased/cursor-agent" "$WORK/aliased/agent"
 ln -sf "$WORK/aliased/codex" "$WORK/aliased/codex-linux-sandbox"
-chmod +x "$WORK/aliased/claude" "$WORK/aliased/cursor-agent" "$WORK/aliased/codex" "$WORK/aliased/agy"
+chmod +x "$WORK/aliased/claude" "$WORK/aliased/cursor-agent" "$WORK/aliased/codex" "$WORK/aliased/agy" "$WORK/aliased/pi"
 # `agent` here is an unrelated tool (different real file) — must stay visible.
 printf '#!/bin/sh\necho unrelated-agent\n' >"$WORK/agent-other/agent"
 cp "$WORK/aliased/claude" "$WORK/agent-other/claude"
@@ -613,7 +678,7 @@ source "$LIB"
 for _ in $(seq 1 "${MASK_RUNS:-1}"); do
   harness_mask_unselected
   printf 'path=%s\n' "$PATH"
-  for b in claude cursor-agent codex codex-linux-sandbox agent agy; do
+  for b in claude cursor-agent codex codex-linux-sandbox agent agy pi; do
     if p="$(command -v "$b" 2>/dev/null)"; then
       printf 'bin_%s=%s\n' "$b" "$p"
     else
@@ -638,12 +703,13 @@ masked_path() { printf '%s\n' "$1" | sed -n 's/^path=//p' | head -1; }
 
 out="$(mask_path "$WORK/full" MULTICA_AGENT_CLI=cursor CURSOR_API_KEY=cursor_test)"
 if [ "$(masked_bin "$out" claude)" = "MASKED" ] \
+  && [ "$(masked_bin "$out" pi)" = "MASKED" ] \
   && [ -n "$(masked_bin "$out" cursor-agent)" ] \
   && printf '%s' "$(masked_path "$out")" | grep -q "$WORK/mask/entry-" \
   && ! printf '%s' "$(masked_path "$out")" | grep -qF "$WORK/full"; then
-  ok "cursor selected → claude masked, cursor-agent resolvable (PATH rewritten)"
+  ok "cursor selected → claude + pi masked, cursor-agent resolvable (PATH rewritten)"
 else
-  bad "cursor selected did not mask claude / keep cursor-agent: $out"
+  bad "cursor selected did not mask claude/pi / keep cursor-agent: $out"
 fi
 
 # The masked PATH must still execute the selected harness (symlink mirror, not
@@ -660,39 +726,54 @@ if [ "$(masked_bin "$out" cursor-agent)" = "MASKED" ] \
   && [ "$(masked_bin "$out" codex)" = "MASKED" ] \
   && [ "$(masked_bin "$out" codex-linux-sandbox)" = "MASKED" ] \
   && [ "$(masked_bin "$out" agy)" = "MASKED" ] \
+  && [ "$(masked_bin "$out" pi)" = "MASKED" ] \
   && [ -n "$(masked_bin "$out" claude)" ] \
   && [ "$(env -i PATH="$(masked_path "$out")" claude 2>/dev/null)" = "stub-claude" ]; then
-  ok "claude selected → cursor-agent + its 'agent' alias + codex + codex-linux-sandbox + agy masked, claude still runs"
+  ok "claude selected → cursor-agent + its 'agent' alias + codex + codex-linux-sandbox + agy + pi masked, claude still runs"
 else
-  bad "claude selected did not mask cursor-agent/agent/codex/agy aliases or broke claude: $out"
+  bad "claude selected did not mask cursor-agent/agent/codex/agy/pi aliases or broke claude: $out"
 fi
 
 out="$(mask_path "$WORK/all" MULTICA_AGENT_CLI=codex OPENAI_API_KEY=sk-codex-test)"
 if [ "$(masked_bin "$out" claude)" = "MASKED" ] \
   && [ "$(masked_bin "$out" cursor-agent)" = "MASKED" ] \
   && [ "$(masked_bin "$out" agy)" = "MASKED" ] \
+  && [ "$(masked_bin "$out" pi)" = "MASKED" ] \
   && [ -n "$(masked_bin "$out" codex)" ] \
   && [ "$(env -i PATH="$(masked_path "$out")" codex 2>/dev/null)" = "stub-codex" ]; then
-  ok "codex selected → claude + cursor-agent + agy masked, codex still runs"
+  ok "codex selected → claude + cursor-agent + agy + pi masked, codex still runs"
 else
-  bad "codex selected did not mask claude/cursor-agent/agy or broke codex: $out"
+  bad "codex selected did not mask claude/cursor-agent/agy/pi or broke codex: $out"
 fi
 
 out="$(mask_path "$WORK/all" MULTICA_AGENT_CLI=antigravity GEMINI_API_KEY=gemini-api-key-test)"
 if [ "$(masked_bin "$out" claude)" = "MASKED" ] \
   && [ "$(masked_bin "$out" cursor-agent)" = "MASKED" ] \
   && [ "$(masked_bin "$out" codex)" = "MASKED" ] \
+  && [ "$(masked_bin "$out" pi)" = "MASKED" ] \
   && [ -n "$(masked_bin "$out" agy)" ] \
   && [ "$(env -i PATH="$(masked_path "$out")" agy 2>/dev/null)" = "1.5.25" ]; then
-  ok "antigravity selected → claude + cursor-agent + codex masked, agy still runs"
+  ok "antigravity selected → claude + cursor-agent + codex + pi masked, agy still runs"
 else
   bad "antigravity selected did not mask the other harnesses or broke agy: $out"
 fi
 
-out="$(mask_path "$WORK/all" MULTICA_AGENT_CLI=cursor,claude,codex,antigravity)"
+out="$(mask_path "$WORK/all" MULTICA_AGENT_CLI=pi DEEPSEEK_API_KEY=sk-deepseek-test)"
+if [ "$(masked_bin "$out" claude)" = "MASKED" ] \
+  && [ "$(masked_bin "$out" cursor-agent)" = "MASKED" ] \
+  && [ "$(masked_bin "$out" codex)" = "MASKED" ] \
+  && [ "$(masked_bin "$out" agy)" = "MASKED" ] \
+  && [ -n "$(masked_bin "$out" pi)" ] \
+  && [ "$(env -i PATH="$(masked_path "$out")" pi 2>/dev/null)" = "1.10.0" ]; then
+  ok "pi selected → claude + cursor-agent + codex + agy masked, pi still runs"
+else
+  bad "pi selected did not mask the other harnesses or broke pi: $out"
+fi
+
+out="$(mask_path "$WORK/all" MULTICA_AGENT_CLI=cursor,claude,codex,antigravity,pi)"
 if [ "$(masked_path "$out")" = "$WORK/all:$BASE_PATH" ] \
-  && ! grep -qE '^bin_(claude|cursor-agent|codex|agy)=MASKED$' <<<"$out"; then
-  ok "all four harnesses selected → mask is a no-op (PATH untouched)"
+  && ! grep -qE '^bin_(claude|cursor-agent|codex|agy|pi)=MASKED$' <<<"$out"; then
+  ok "all five harnesses selected → mask is a no-op (PATH untouched)"
 else
   bad "all-selected boot changed PATH: $out"
 fi

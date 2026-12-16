@@ -1,7 +1,7 @@
 # Multica runtime home-base — compose / laptop parity with the K8s Secret
 # mount contract (no cluster required).
 #
-#   mkdir -p secrets/multica-home secrets/cursor secrets/claude secrets/codex secrets/antigravity secrets/git
+#   mkdir -p secrets/multica-home secrets/cursor secrets/claude secrets/codex secrets/antigravity secrets/pi secrets/git
 #   cp examples/secrets/multica-home/config.json.example secrets/multica-home/config.json
 #   cp examples/secrets/multica-home/daemon.id.example   secrets/multica-home/daemon.id
 #   printf '%s' "$CURSOR_API_KEY" > secrets/cursor/CURSOR_API_KEY
@@ -16,6 +16,10 @@
 #   # copy the token file. The API-key tier above stays the supported path.
 #   # cp ~/.gemini/antigravity-cli/antigravity-oauth-token \
 #   #    secrets/antigravity/antigravity-oauth-token
+#   # optional Pi harness (MULTICA_AGENT_CLI=pi), primary provider DeepSeek:
+#   printf '%s' "$DEEPSEEK_API_KEY" > secrets/pi/DEEPSEEK_API_KEY
+#   # or OpenRouter (or any other Pi provider variable name) instead:
+#   # printf '%s' "$OPENROUTER_API_KEY" > secrets/pi/OPENROUTER_API_KEY
 #   printf '%s' "$GITHUB_TOKEN"   > secrets/git/GITHUB_TOKEN
 #   # optional aws-sso profiles: SecureStore passphrase for non-TTY tasks
 #   # (either export AWS_SSO_FILE_PASSWORD in .env, or write it to the file below
@@ -87,9 +91,15 @@ services:
       # subscription credential. Upstream agy token storage is still fragile
       # (issues #479, #2098) — the API-key tier is the supported path.
       ANTIGRAVITY_OAUTH_TOKEN_FILE: /run/secrets/antigravity/antigravity-oauth-token
+      # Pi harness provider API keys (only read when MULTICA_AGENT_CLI includes
+      # pi). DeepSeek is primary; OpenRouter is the second. Any supported Pi
+      # provider variable (e.g. XAI_API_KEY) can be mounted under
+      # /run/secrets/pi/<VAR> without adding an env line here.
+      DEEPSEEK_API_KEY_FILE: /run/secrets/pi/DEEPSEEK_API_KEY
+      OPENROUTER_API_KEY_FILE: /run/secrets/pi/OPENROUTER_API_KEY
       # Agent CLI harnesses provisioned + gated at boot: cursor | claude |
-      # codex | antigravity | any comma combination. Default cursor = pre-Claude
-      # boot contract unchanged.
+      # codex | antigravity | pi | any comma combination. Default cursor =
+      # pre-Claude boot contract unchanged.
       MULTICA_AGENT_CLI: ${MULTICA_AGENT_CLI:-cursor}
       GITHUB_TOKEN_FILE: /run/secrets/git/GITHUB_TOKEN
       # AWS auth: prefer IRSA/instance-profile where available (README tiers).
@@ -119,6 +129,7 @@ services:
       - ./secrets/claude:/run/secrets/claude:ro
       - ./secrets/codex:/run/secrets/codex:ro
       - ./secrets/antigravity:/run/secrets/antigravity:ro
+      - ./secrets/pi:/run/secrets/pi:ro
       - ./secrets/git:/run/secrets/git:ro
       # Optional — AWS auth tier 3 static keys (mounted config/credentials).
       # - ./secrets/aws:/run/secrets/aws:ro

@@ -11,6 +11,7 @@ No Ingress.
 | Secret `multica-runtime-claude` *(optional, commented)* | `/run/secrets/claude/{ANTHROPIC_API_KEY,CLAUDE_CODE_OAUTH_TOKEN,ANTHROPIC_AUTH_TOKEN}` | Claude Code harness (`MULTICA_AGENT_CLI` includes `claude`) — mount only the one key present |
 | Secret `multica-runtime-codex` *(optional, commented)* | `/run/secrets/codex/{OPENAI_API_KEY,auth.json}` | OpenAI Codex harness (`MULTICA_AGENT_CLI` includes `codex`) — mount only the one key present |
 | Secret `multica-runtime-antigravity` *(optional, commented)* | `/run/secrets/antigravity/{GEMINI_API_KEY,antigravity-oauth-token}` | Google Antigravity harness (`MULTICA_AGENT_CLI` includes `antigravity`) — Gemini API-key tier (the boot adds `modelProvider: gemini` to `~/.gemini/antigravity-cli/settings.json`), or the **experimental** account OAuth token file (subscription tier) instead |
+| Secret `multica-runtime-pi` *(optional, commented)* | `/run/secrets/pi/{DEEPSEEK_API_KEY,OPENROUTER_API_KEY}` | Pi harness (`MULTICA_AGENT_CLI` includes `pi`) — provider API key read from the environment (DeepSeek primary, OpenRouter second) |
 | Secret `multica-runtime-git` | `/run/secrets/git/GITHUB_TOKEN` **or** `GITHUB_APP_*` | git HTTPS for lazy `repo checkout` (PAT or App) |
 | ConfigMap `multica-runtime-aws` | `/run/config/aws/config` | Literal `~/.aws/config` fragment (generic stub in examples) |
 | ConfigMap `multica-runtime-aws-sso` | `/run/config/aws-sso/config.yaml` | `aws-sso` config (StartUrl, UrlAction=print) |
@@ -35,7 +36,7 @@ pod mount). See comments in `deployment.yaml` / `secret.example.yaml`.
 
 Same rule for Claude Code: mount only the credential key you actually put in
 `multica-runtime-claude`, and set `MULTICA_AGENT_CLI=claude` (or
-`cursor,claude`). See [docs/kubernetes.md → Agent CLI harnesses](../../docs/kubernetes.md#agent-cli-harnesses-cursor--claude-code--openai-codex--google-antigravity).
+`cursor,claude`). See [docs/kubernetes.md → Agent CLI harnesses](../../docs/kubernetes.md#agent-cli-harnesses-cursor--claude-code--openai-codex--google-antigravity--pi).
 
 Codex follows the same pattern with `multica-runtime-codex`: either
 `OPENAI_API_KEY` (projected into `~/.codex/auth.json` at boot) or a real
@@ -57,6 +58,14 @@ Antigravity uses `multica-runtime-antigravity` with one of two credentials:
   token storage is still fragile at `agy` 1.5.25
   ([#479](https://github.com/google-antigravity/antigravity-cli/issues/479),
   [#2098](https://github.com/google-antigravity/antigravity-cli/issues/2098)).
+
+Pi uses `multica-runtime-pi` with a provider API key. `DEEPSEEK_API_KEY` is the
+primary target, `OPENROUTER_API_KEY` is second, and any other supported Pi
+provider variable works too. Pi reads the key straight from its environment, so
+no projection file is involved. Set `MULTICA_AGENT_CLI=pi` (or a combination)
+and uncomment the matching `*_FILE` env var, `volumeMount`, and `volume`.
+Optionally set `MULTICA_PI_MODEL` (e.g. `deepseek/deepseek-v4-pro`); unset lets
+Pi pick automatically from the configured provider key.
 
 ## AWS credentials
 

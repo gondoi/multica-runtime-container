@@ -45,6 +45,16 @@
     },
     {
       "customType": "regex",
+      "description": "Pi CLI pin (ARG PI_VERSION in Dockerfile) -> earendil-works/pi GitHub releases. Tag is `vX.Y.Z`, the ARG holds `X.Y.Z` (no `v`), so extractVersionTemplate strips the prefix. The Dockerfile verifies against the release's SHA256SUMS asset, so a version-only bump stays self-consistent.",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": ["ARG PI_VERSION=(?<currentValue>[^\\s]+)"],
+      "depNameTemplate": "earendil-works/pi",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "semver",
+      "extractVersionTemplate": "^v?(?<version>\\d+\\.\\d+\\.\\d+)$"
+    },
+    {
+      "customType": "regex",
       "description": "asdf pin (ARG ASDF_VERSION in Dockerfile) -> asdf-vm/asdf GitHub releases. Upstream tags are `vX.Y.Z` and the ARG keeps the `v` (the download URL is built from the raw value), so no extractVersionTemplate is used: the release version is the tag text and is written back verbatim. semver-coerced only orders the `v`-prefixed tags; it does not rewrite them.",
       "managerFilePatterns": ["/^Dockerfile$/"],
       "matchStrings": ["ARG ASDF_VERSION=(?<currentValue>[^\\s]+)"],

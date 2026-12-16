@@ -24,6 +24,9 @@ secrets/
     # antigravity-oauth-token  # experimental subscription tier: `agy` account
     #                          # sign-in token file (copied into the agent home,
     #                          # 0600; modelProvider is then NOT written)
+  pi/               # only when MULTICA_AGENT_CLI includes `pi`
+    DEEPSEEK_API_KEY           # primary provider key (also OPENROUTER_API_KEY,
+    #                          # or any supported Pi provider variable name)
   git/
     GITHUB_TOKEN    # Option A: static PAT (and/or GITLAB_TOKEN, GITEA_TOKEN)
     # Option B: GitHub App (org-safe; use instead of or preferred over PAT)
@@ -52,11 +55,13 @@ no extra Secret is needed for `gh`.
 ## Agent CLI harnesses
 
 `MULTICA_AGENT_CLI` (default `cursor`) names the harnesses this container
-provisions and hard-gates: `cursor`, `claude`, `codex`, `antigravity`, or any
-combination. Claude needs **one** of `ANTHROPIC_API_KEY`,
+provisions and hard-gates: `cursor`, `claude`, `codex`, `antigravity`, `pi`, or
+any combination. Claude needs **one** of `ANTHROPIC_API_KEY`,
 `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`; Cursor needs
 `CURSOR_API_KEY`; Codex needs `OPENAI_API_KEY` **or** a pre-provisioned
-`auth.json`; Antigravity needs `GEMINI_API_KEY`. A selected harness with
+`auth.json`; Antigravity needs `GEMINI_API_KEY`; Pi needs a provider API key —
+`DEEPSEEK_API_KEY` is primary, `OPENROUTER_API_KEY` second, or any other
+supported Pi provider variable. A selected harness with
 no credential is a hard boot failure (CrashLoop), not a silent fallback — see
 the root README
 [Agent CLI harnesses](../README.md#agent-cli-harnesses-multica_agent_cli).
@@ -106,6 +111,12 @@ printf '%s' 'cursor_…' > secrets/cursor/CURSOR_API_KEY
 # # captured on a machine with a browser (the key must then be absent/ignored):
 # # cp ~/.gemini/antigravity-cli/antigravity-oauth-token \
 # #    secrets/antigravity/antigravity-oauth-token
+# Optional — Pi harness (needs MULTICA_AGENT_CLI=pi or a combination).
+# DeepSeek is primary; OpenRouter (or another supported provider variable)
+# works instead of / alongside it:
+# mkdir -p secrets/pi
+# printf '%s' 'sk-…' > secrets/pi/DEEPSEEK_API_KEY
+# # printf '%s' 'sk-or-…' > secrets/pi/OPENROUTER_API_KEY
 # Option A — PAT:
 printf '%s' 'ghp_…'    > secrets/git/GITHUB_TOKEN
 # Option B — GitHub App (omit GITHUB_TOKEN when switching fully):

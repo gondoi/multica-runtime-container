@@ -17,6 +17,9 @@
 #   ${OPENAI_API_KEY_FILE:-/run/secrets/codex/OPENAI_API_KEY}
 #   ${CODEX_AUTH_JSON_FILE:-/run/secrets/codex/auth.json}
 #   ${GEMINI_API_KEY_FILE:-/run/secrets/antigravity/GEMINI_API_KEY}
+#   ${DEEPSEEK_API_KEY_FILE:-/run/secrets/pi/DEEPSEEK_API_KEY}   (Pi harness)
+#   ${OPENROUTER_API_KEY_FILE:-/run/secrets/pi/OPENROUTER_API_KEY}
+#   ${<PI_PROVIDER_KEY>_FILE:-/run/secrets/pi/<PI_PROVIDER_KEY>}
 #   ${GITHUB_TOKEN_FILE:-/run/secrets/git/GITHUB_TOKEN}
 #   ${GITHUB_USER_FILE:-/run/secrets/git/GITHUB_USER}
 #   ${GITHUB_PASSWORD_FILE:-/run/secrets/git/GITHUB_PASSWORD}
@@ -126,6 +129,29 @@ unset _codex_auth_src _codex_home
 # Lifted into env only — the daemon passes it to the `agy` process it spawns and
 # it is never logged.
 read_secret_file GEMINI_API_KEY "${GEMINI_API_KEY_FILE:-/run/secrets/antigravity/GEMINI_API_KEY}"
+# ── Pi harness provider API keys ──────────────────────────────────────────
+# Pi authenticates each provider from its own environment variable (DEEPSEEK is
+# the primary target, OPENROUTER the second; ANTHROPIC/OPENAI/GEMINI keys already
+# lifted above work too). Reads an explicit *_FILE path first, then the
+# /run/secrets/pi/<VAR> convention. Lifted into env only — the daemon passes the
+# key to the `pi` process it spawns and it is never logged.
+for _pi_var in \
+  DEEPSEEK_API_KEY OPENROUTER_API_KEY \
+  ANTHROPIC_API_KEY ANTHROPIC_OAUTH_TOKEN ANTHROPIC_AUTH_TOKEN \
+  OPENAI_API_KEY GEMINI_API_KEY \
+  XAI_API_KEY GROQ_API_KEY MISTRAL_API_KEY CEREBRAS_API_KEY \
+  FIREWORKS_API_KEY TOGETHER_API_KEY BASETEN_API_KEY HF_TOKEN \
+  KIMI_API_KEY MINIMAX_API_KEY MOONSHOT_API_KEY ZAI_API_KEY \
+  AI_GATEWAY_API_KEY NVIDIA_API_KEY COPILOT_GITHUB_TOKEN \
+  OPENCODE_API_KEY GOOGLE_CLOUD_API_KEY; do
+  _pi_file_var="${_pi_var}_FILE"
+  _pi_file_path="${!_pi_file_var:-}"
+  if [ -n "$_pi_file_path" ]; then
+    read_secret_file "$_pi_var" "$_pi_file_path"
+  fi
+  read_secret_file "$_pi_var" "/run/secrets/pi/$_pi_var"
+done
+unset _pi_var _pi_file_var _pi_file_path
 read_secret_file GITHUB_TOKEN "${GITHUB_TOKEN_FILE:-/run/secrets/git/GITHUB_TOKEN}"
 # GitHub Enterprise Server password tier (lowest priority) + host selector.
 read_secret_file GITHUB_USER "${GITHUB_USER_FILE:-/run/secrets/git/GITHUB_USER}"

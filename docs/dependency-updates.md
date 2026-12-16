@@ -32,6 +32,7 @@ to notice and how to check by hand.
 | `ARG CURSOR_AGENT_VERSION` | version embedded in `https://cursor.com/install` | `custom.cursor-agent-lab` | loose |
 | `ARG AWS_CLI_VERSION` | first version heading of `aws/aws-cli` `CHANGELOG.rst` | `custom.aws-cli-changelog` | semver |
 | `ARG ANTIGRAVITY_VERSION` | `google-antigravity/antigravity-cli` GitHub releases | `github-releases` | semver |
+| `ARG PI_VERSION` | `earendil-works/pi` GitHub releases | `github-releases` | semver |
 | `FROM debian:bookworm-slim@sha256:…` | Docker Hub `debian` tag digest | built-in `dockerfile` manager | digest only |
 | `actions/*`, `docker/*`, `googleapis/release-please-action` | action tags | built-in `github-actions` manager | github-actions |
 | `FuelLabs/github-actions/…@<sha>` (`.github/workflows/docker-publish.yml`) | `FuelLabs/github-actions` `master` branch tip | `git-refs` (custom manager) | branch digest |
@@ -149,6 +150,10 @@ curl -fsSL https://raw.githubusercontent.com/aws/aws-cli/v2/CHANGELOG.rst | grep
 # Antigravity CLI — expected: the newest release tag URL, bare `X.Y.Z` with no `v`
 curl -fsSL -o /dev/null -w '%{url_effective}\n' -L \
   https://github.com/google-antigravity/antigravity-cli/releases/latest
+
+# Pi CLI — expected: the newest release tag URL, `vX.Y.Z`
+curl -fsSL -o /dev/null -w '%{url_effective}\n' -L \
+  https://github.com/earendil-works/pi/releases/latest
 
 # FuelLabs/github-actions — expected: the master tip commit that the workflow pin should carry
 git ls-remote https://github.com/FuelLabs/github-actions refs/heads/master
