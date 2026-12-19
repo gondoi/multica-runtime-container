@@ -72,7 +72,7 @@ ARG INSTALL_PI_CLI=true
 # GitHub CLI (pinned). Installed as gh-real; /usr/local/bin/gh is bin/gh-wrapper.sh.
 ARG GH_VERSION=2.107.0
 # AWS CLI v2 (pinned). No baked-in credentials — see README AWS auth tiers.
-ARG AWS_CLI_VERSION=2.44.2
+ARG AWS_CLI_VERSION=2.44.5
 # Upstream synfinatic/aws-sso-cli (not fuel-internal -eks). Pin deliberately.
 ARG AWS_SSO_VERSION=2.4.1
 
