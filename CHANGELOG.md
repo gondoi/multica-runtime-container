@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.8.1](https://github.com/gondoi/multica-runtime-container/compare/v0.8.0...v0.8.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **deps:** update debian:bookworm-slim docker digest to 8fc2319 ([f82e4a5](https://github.com/gondoi/multica-runtime-container/commit/f82e4a5d1c27e07e35a51bf5f8ef93c40e6df6c2))
+* **deps:** update debian:bookworm-slim docker digest to 8fc2319 ([2f7af7e](https://github.com/gondoi/multica-runtime-container/commit/2f7af7e22a6303e6ea423e61aa57648d1d263bd4))
+* **deps:** update dependency aws-cli-v2 to v2.44.2 ([0cac00d](https://github.com/gondoi/multica-runtime-container/commit/0cac00dc9f773cb18f8a79cb6d0aaf82ffbb2664))
+* **deps:** update dependency aws-cli-v2 to v2.44.8 ([7929fa0](https://github.com/gondoi/multica-runtime-container/commit/7929fa0a4078ee4a4dddae2e4eb846577dd06e8a))
+* **deps:** update dependency aws-cli-v2 to v2.44.8 ([00211e3](https://github.com/gondoi/multica-runtime-container/commit/00211e3780a9527a4f95bfb63b9507ca0056bf33))
+* **deps:** update dependency claude-code-cli to v2.1.350 ([be68072](https://github.com/gondoi/multica-runtime-container/commit/be680721c7ef72cee9c1a4670ed032127e034cbd))
+* **deps:** update dependency cli/cli to v2.108.0 ([07c051a](https://github.com/gondoi/multica-runtime-container/commit/07c051af74be19c696460fae204b4707d82515ab))
+* **deps:** update dependency cli/cli to v2.108.0 ([03262f8](https://github.com/gondoi/multica-runtime-container/commit/03262f87194e1301162a2f2b9e73c1f62117797b))
+* **deps:** update dependency earendil-works/pi to v1.11.0 ([024e44d](https://github.com/gondoi/multica-runtime-container/commit/024e44d7dea419cc6618604e420e6b597564235d))
+* **deps:** update dependency earendil-works/pi to v1.11.0 ([eeb2051](https://github.com/gondoi/multica-runtime-container/commit/eeb2051b81ab1d9e2ecba9c6634ebd915962831f))
+* **deps:** update dependency multica-ai/multica to v0.17.2 ([b3f58d6](https://github.com/gondoi/multica-runtime-container/commit/b3f58d6fa95ded5a1083ceacb2c92a8277f13adc))
+* **deps:** update dependency multica-ai/multica to v0.17.2 ([5a5f681](https://github.com/gondoi/multica-runtime-container/commit/5a5f6810606121b4b86a613101ccc883e4df9a22))
+
 ## [0.8.0](https://github.com/gondoi/multica-runtime-container/compare/v0.7.0...v0.8.0) (2026-12-16)
 
 
