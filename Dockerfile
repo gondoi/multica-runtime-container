@@ -17,7 +17,7 @@
 FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG ASDF_VERSION=v0.20.2
+ARG ASDF_VERSION=v0.20.3
 # Pin Multica CLI + Cursor agent for reproducible builds; bump deliberately.
 # The Multica release publishes `checksums.txt` next to the tarball, so the CLI
 # needs no paired hash ARG (the build fetches and enforces it). Cursor publishes
