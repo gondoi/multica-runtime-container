@@ -14,7 +14,7 @@
 # Digest-pinned so the base image is reproducible and Renovate can propose digest
 # bumps (see docs/dependency-updates.md). Bump the digest deliberately: each
 # digest bump carries Debian security updates.
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG ASDF_VERSION=v0.20.2
