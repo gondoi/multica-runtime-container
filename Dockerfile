@@ -67,7 +67,7 @@ ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_ARM64=b0b2245872d8d1663d62567ecb8c58138c925
 # without it; the boot gate then rejects MULTICA_AGENT_CLI=pi with an
 # actionable message. Provider API keys (DEEPSEEK_API_KEY primary, OPENROUTER_API_KEY
 # or another Pi provider key) are supplied only at runtime — never baked in.
-ARG PI_VERSION=1.11.0
+ARG PI_VERSION=1.12.0
 ARG INSTALL_PI_CLI=true
 # GitHub CLI (pinned). Installed as gh-real; /usr/local/bin/gh is bin/gh-wrapper.sh.
 ARG GH_VERSION=2.108.0
