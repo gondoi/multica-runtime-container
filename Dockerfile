@@ -55,11 +55,11 @@ ARG CODEX_PACKAGE_SHA256_LINUX_ARM64=0de261ecf1e7f3028a7952f03fca2093f749277d385
 # image without it (~320 MB smaller on disk; the binary itself is ~304 MB, the
 # download ~110 MB); the boot gate then rejects
 # MULTICA_AGENT_CLI=antigravity with an actionable message.
-ARG ANTIGRAVITY_VERSION=1.5.25
+ARG ANTIGRAVITY_VERSION=1.6.5
 ARG INSTALL_ANTIGRAVITY_CLI=true
 # SHA-256 of agy_cli_linux_{x64,arm64}.tar.gz for tag ${ANTIGRAVITY_VERSION}.
-ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_X64=1b46028b579c9e14ddff352caa5d921a4e9c6bd81cdfa936ab4c48ec5c217210
-ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_ARM64=b0b2245872d8d1663d62567ecb8c58138c92597aca8ebaabcdfa30b03bfb9115
+ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_X64=308f1921e3148e6bd0a3414c033b2e131eca530016c633bb3a0283c7c2d5130b0
+ARG ANTIGRAVITY_PACKAGE_SHA256_LINUX_ARM64=d6e8f61839a3a4a6fa9e81c2c2621dca02949173f1fa6bc5676f89b8b65abd77
 # Pi coding agent CLI (`pi`, native Bun-compiled binary, no Node in the image).
 # Pinned to a github.com/earendil-works/pi release tag and verified against the
 # SHA256SUMS file published with that release (no `curl | sh`). The tarball is
