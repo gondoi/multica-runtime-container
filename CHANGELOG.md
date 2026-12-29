@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.8.2](https://github.com/gondoi/multica-runtime-container/compare/v0.8.1...v0.8.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** update dependency asdf-vm/asdf to v0.20.3 ([d0af0c1](https://github.com/gondoi/multica-runtime-container/commit/d0af0c17399695c1d7a1f11b83ea869ca09e1b64))
+* **deps:** update dependency asdf-vm/asdf to v0.20.3 ([a6d7e6d](https://github.com/gondoi/multica-runtime-container/commit/a6d7e6d98b69106a21b41166200a5889bf2bb090))
+* **deps:** update dependency aws-cli-v2 to v2.44.9 ([e691c88](https://github.com/gondoi/multica-runtime-container/commit/e691c8898f9cd95f67ee1ffd15c9dd7377072808))
+* **deps:** update dependency aws-cli-v2 to v2.44.9 ([e66883a](https://github.com/gondoi/multica-runtime-container/commit/e66883a6f3733cb2ee8a397e64e00d4760333a8a))
+* **deps:** update dependency claude-code-cli to v2.1.358 ([ec9b025](https://github.com/gondoi/multica-runtime-container/commit/ec9b025d45f69e2cd80794707261d48d8a5047c9))
+* **deps:** update dependency earendil-works/pi to v1.12.0 ([943eded](https://github.com/gondoi/multica-runtime-container/commit/943ededbe352d260ca7dd16e1251724dfcf1c572))
+* **deps:** update dependency earendil-works/pi to v1.12.0 ([96269e9](https://github.com/gondoi/multica-runtime-container/commit/96269e904a6271644f19843e49d254460c310890))
+* **deps:** update dependency multica-ai/multica to v0.18.0 ([de9bb1a](https://github.com/gondoi/multica-runtime-container/commit/de9bb1a50a9a31fbf8e822d75c7933db7f5300df))
+* **deps:** update dependency multica-ai/multica to v0.19.0 ([90ead7c](https://github.com/gondoi/multica-runtime-container/commit/90ead7c71681037e242aef52ec3c71262067241d))
+
 ## [0.8.1](https://github.com/gondoi/multica-runtime-container/compare/v0.8.0...v0.8.1) (2026-12-24)
 
 
