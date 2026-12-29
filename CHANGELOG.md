@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.3](https://github.com/gondoi/multica-runtime-container/compare/v0.8.2...v0.8.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** update dependency aws-cli-v2 to v2.44.10 ([ce95a8e](https://github.com/gondoi/multica-runtime-container/commit/ce95a8e2e5a2e645c32c60c34947db704cd3ab1f))
+
 ## [0.8.2](https://github.com/gondoi/multica-runtime-container/compare/v0.8.1...v0.8.2) (2026-12-29)
 
 
